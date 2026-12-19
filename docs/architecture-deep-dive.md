@@ -1,6 +1,6 @@
 # Architecture Deep Dive
 
-Forge Agent 的设计重点是：在成熟的模型与工具运行时上，让一次编码任务的执行、完成判定、权限、持久化与恢复可以被检查。本文对应活动源码；`archive/prototype/` 不属于当前实现。组件职责总表见 [architecture.md](architecture.md)。
+Forge Agent 的设计重点是：在成熟的模型与工具运行时上，让一次编码任务的执行、完成判定、权限、持久化与恢复可以被检查。本文对应活动源码；早期原型已移出主分支，保存在 git tag `archive-prototype-v0.1` 中，不属于当前实现。组件职责总表见 [architecture.md](architecture.md)。
 
 本文的阶段调度、任务中心、子 Agent 和记忆交互对应 Web 客户端。CLI 使用 Pi TUI 与 Forge 验证扩展，尚不具备全部 Web 任务管理能力。
 

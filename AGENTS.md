@@ -10,8 +10,7 @@
 - The supported forge-agent-specific surface is `src/config.ts`, `src/verification/`, `src/task/`,
   the Web adapter/UI, and the command executor needed by verification. Task orchestration sits
   above Pi sessions; Pi remains authoritative for model/tool turns. Keep it small and inspectable.
-- Legacy self-built runtime and Web Console code under `archive/prototype/` is excluded from the active product
-  build and tests until it is removed or explicitly revived. Do not present it as supported.
+- The legacy self-built runtime and Web Console code has been moved out of the active tree and preserved under git tag `archive-prototype-v0.1`. Do not present it as supported.
 
 ## Commands
 

@@ -220,7 +220,8 @@ dependencies are emitted by TypeScript and Web assets are copied by
 TypeScript checks `tests/**/*.test.ts`. Legacy tests stay outside this tree.
 
 Earlier self-built agent, provider, context, MCP, security, storage, and eval
-modules, tests and old demos are preserved under `archive/prototype/`. They are
+modules, tests and old demos are preserved under git tag `archive-prototype-v0.1`
+rather than kept in the active branch. They are
 excluded from the active product and must not be counted as implemented features
 or passing active tests. The active task evaluation harness is
 `scripts/evaluate-agent.mjs`; the larger pinned-repository harness is

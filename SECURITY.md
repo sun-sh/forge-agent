@@ -4,8 +4,9 @@
 
 This document covers `src/pi-cli.ts`, `src/web/`, and the active forge-agent verification
 extension. Pi Coding Agent 1.4.0 supplies the agent session, tools, provider
-authentication, resource loading, and project trust. The excluded self-built
-runtime under `archive/prototype/` is legacy code. Its command policy, path guard, checkpoints,
+authentication, resource loading, and project trust. The legacy self-built
+runtime (preserved under git tag `archive-prototype-v0.1`) is not part of the active product.
+Its command policy, path guard, checkpoints,
 and trace redaction are not security guarantees of the supported product.
 
 ## Threat model
