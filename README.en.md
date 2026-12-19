@@ -13,7 +13,13 @@ Forge is built on **Pi Coding Agent 1.4.0**, which owns model and tool turns. Fo
 
 ![Forge Web workspace](docs/assets/workspace.png)
 
-*Actual Edge acceptance screenshot using an isolated local fixture service, with the temporary path header removed. It demonstrates the UI, not model coding quality. [30-second screenshot walkthrough](docs/assets/walkthrough.gif).*
+*Edge acceptance screenshot using an isolated local fixture service; demonstrates the UI rather than model coding scores. [30-second screenshot walkthrough](docs/assets/walkthrough.gif).*
+
+## Key Engineering Highlights
+
+- **Host control layer above Pi 1.4.0**: Pi owns the model/tool loop while Forge implements durable task state, checkpoints, interruption recovery, execution budgets, and worktree-isolated subagent patch proposals.
+- **TOCTOU-resistant protected-path & verification gate** (`src/verification/protected.ts`): validates every ancestor with `lstat` against symlink traversal, enforces `realpath` containment, and compares `ino / mtimeMs / ctimeMs / size` plus byte digests before and after reads so modified or unobservable protected paths block delivery.
+- **Evidence-driven defaults via SWE-bench Lite ablation**: a controlled 5-issue × 3-run workflow comparison (see [Evaluation evidence](#evaluation-evidence)) showed default independent review adds token overhead and blocks passing patches, keeping Adaptive execution as the default.
 
 ## Start locally
 
@@ -91,11 +97,9 @@ See [architecture overview](docs/architecture.md) for component relationships an
 | **Keep conversations independent** | Switch chats or start a new one while a task runs in the background. Model, effort and mode choices stay with each chat and take effect on its next message. On request, search and read bounded references from other conversations in the same project, without automatically merging history. |
 | **Bound parallel work** | Queue up to three different projects. Subagents explore/review with readers; workers propose changes in isolated worktrees for user-reviewed application and main-project verification. |
 
-Planned execution and independent review are explicit experimental choices; adaptive remains the default. Reviewer standard limits are 5 minutes, 24 turns, 120 tools, 32,000 output tokens and a configured $4 limit; extended limits are opt-in. Budget exhaustion, missing evidence and concrete findings have separate outcomes. Model review is not external acceptance. See [review outcomes](docs/review-outcomes.md) and the [evaluation index](docs/evaluation.md#english-overview).
+Planned execution and independent review are explicit experimental options; adaptive remains the default. Standard reviewer limits are 5 minutes, 24 turns, 120 tool calls, 32,000 output tokens, and a $4 ceiling (extended limits are opt-in). Budget exhaustion, missing evidence, and concrete findings are tracked separately, and model review does not replace external acceptance. See [review outcomes](docs/review-outcomes.md) and [subagent design](docs/subagents.md).
 
-Public web search and URL text reading work out of the box without a search API key. **Settings → Tools** provides an opt-out and an actual document-connection test. Results retain source URLs; use browser MCP for interactive or authenticated pages. The UI manages models, MCP, Skills, context compaction and scoped reference memory. Ordinary workers have no shell, MCP or nested delegation and suit bounded file tasks. See [subagent design](docs/subagents.md) for permissions, budgets and proposal limits.
-
-When verification is configured, Planned designs and runs frozen checks before implementation, preserves the baseline, then verifies and reviews. Check design, environments and model judgments can still fail. The fixed-patch experiments did not establish general reviewer detection gains; native-boundary efficacy remains unqualified. Detailed protocols and failures are in the [documentation catalog](docs/README.md).
+Public web search and URL text reading work out of the box without a search API key, with an opt-out and connection test under **Settings → Tools**; interactive or authenticated pages use browser MCP. Models, MCP, Skills, compaction, and scoped reference memory are managed in the UI. Ordinary workers have no shell, MCP, or nested delegation and fit bounded file tasks.
 
 ## Configure verification and protected paths
 
@@ -112,13 +116,9 @@ Create `forge-agent.json` in the target project root; YAML is also supported:
 }
 ```
 
-Only `verify`, `verifyRetries` and `protect` are accepted; unknown fields fail. Commands require project trust. Exact failure output returns to the model and cannot produce a successful exit. `protect` accepts literal project-relative files/directories; pre-existing dirty content becomes the baseline, and changes or incomplete observations block delivery. See the [schema](forge-agent.schema.json) and [user guide](docs/usage.en.md).
+Only `verify`, `verifyRetries`, and `protect` are accepted; unknown fields fail. Commands require project trust, and exact failure output returns to the model without producing a successful exit. `protect` accepts literal project-relative paths; pre-existing dirty edits form the baseline, and changes or incomplete observations block delivery. See the [schema](forge-agent.schema.json) and [user guide](docs/usage.en.md).
 
-Implementation finishes as **implemented · unverified** (API: `result.status=implemented_unverified`). Configured checks and model review are separate evidence, neither certifying resolution. Stale checks require inspection; unverified acceptance alone does not rerun tasks. See [execution versus acceptance semantics](docs/task-results.md) for API compatibility and unchanged quality metrics.
-
-Missing checks never imply verified success. A completed implementation without configured checks is shown as “implemented · unverified · checks not configured,” with its written files listed. A model-initiated run_verification and the host check share the same skipped state; an empty report cannot leave the task waiting for verification. Planned implementation still requires current evidence when verification commands are configured; read-only Plan skips stay quiet.
-
-The Web host detects a single-response output-limit stop, including reasoning-only output with no text or tool calls. It requests at most two continuations through Pi settlement under the same task budget; repeated failure stops implementation with its actual cause. Continuing a legacy record returns to incomplete implementation instead of verifying an empty result.
+Implementation finishes as **implemented · unverified** (`result.status=implemented_unverified`). Configured checks and model review represent separate evidence, and stale checks revert to pending inspection. Unconfigured projects report **checks not configured** consistently across both host and model-initiated `run_verification` calls. Output-limit stops (including reasoning-only responses) trigger at most two continuations under the same task budget. See [task results](docs/task-results.md) for lifecycle and API semantics.
 
 ## Long tasks and local data
 
@@ -130,7 +130,18 @@ Data defaults to `~/.forge-agent`, with `FORGE_AGENT_HOME` and legacy `PFORGE_HO
 
 ## Evaluation evidence
 
-[Chinese Architecture Deep Dive](docs/architecture-deep-dive.md) records detailed design tradeoffs. The evaluation conclusion is deliberately limited: small real-task samples have not shown a general delivery-quality gain from Planned execution or independent review, and the reviewer qualification experiment missed its preregistered threshold. Adaptive execution remains the default; planning and review remain experimental. See the [evaluation overview](docs/evaluation.md#english-overview) for findings and limitations, and the [documentation catalog](docs/README.md) for historical records.
+**SWE-bench Lite three-arm workflow ablation** (2026-11-12, 5 issues × 3 runs per arm = 45 executions; see the [full report](docs/evaluations/swebench-ablation-2026-11-12.md)):
+
+| Metric | Direct (default) | Planned (no review) | Planned + independent reviewer |
+| --- | ---: | ---: | ---: |
+| Officially resolved | **9/15** (60.0%) | **11/15** (73.3%) | **9/15** (60.0%) |
+| Correct completed delivery | **9/15** | **11/15** | **5/15** |
+| False completion | 6 | 4 | 4 |
+| Request tokens (incl. cache reads) | 9.23M (1.00×) | 18.96M (2.05×) | 25.29M (2.74×) |
+
+**Engineering takeaway**: while the reviewer arm lowered false completions, it blocked four patches that passed official grading and consumed **2.74×** Direct request tokens without improving resolution. Because the sample spans five independent issues, Adaptive execution remains the default and planning/review stay opt-in experimental workflows.
+
+See the [evaluation overview](docs/evaluation.md#english-overview) and [documentation catalog](docs/README.md) for protocols, failure diagnoses, and historical archives.
 
 ```bash
 npm run check
