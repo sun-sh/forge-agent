@@ -12,6 +12,7 @@ export const shellTimeoutExtension: ExtensionFactory = (pi) => {
     input['timeout'] = DEFAULT_SHELL_TIMEOUT_SECONDS;
   });
   pi.on('before_agent_start', (event) => {
-    event.systemPromptOptions.sections['forge_shell_timeout'] = 'Built-in bash/powershell calls default to a 120-second command timeout when omitted. Provide an explicit longer timeout for expected long builds/tests; the shared task budget still applies. A command timeout is a tool failure to diagnose, not a reason to abandon the user task. On Windows prefer powershell for Python and native commands; avoid nested/fallback heredocs that can wait for input. Do not start an interactive server in a foreground tool call when a one-shot check will do.';
+    event.systemPromptOptions.sections['forge_shell_timeout'] =
+      'Built-in bash/powershell calls default to a 120-second command timeout when omitted. Provide an explicit longer timeout for expected long builds/tests; the shared task budget still applies. A command timeout is a tool failure to diagnose, not a reason to abandon the user task. On Windows prefer powershell for Python and native commands; avoid nested/fallback heredocs that can wait for input. Do not start an interactive server in a foreground tool call when a one-shot check will do.';
   });
 };

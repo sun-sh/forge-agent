@@ -16,11 +16,23 @@ export function runtimeCommands(session: AgentSession): WebRuntimeCommand[] {
     names.add(command.name);
     commands.push({ ...command, description: command.description.slice(0, 500) });
   };
-  for (const command of session.extensionRunner.getRegisteredCommands()) add({ name: command.invocationName, description: command.description ?? '扩展命令', source: 'extension' });
+  for (const command of session.extensionRunner.getRegisteredCommands())
+    add({
+      name: command.invocationName,
+      description: command.description ?? '扩展命令',
+      source: 'extension',
+    });
   if (session.settingsManager.getEnableSkillCommands()) {
-    for (const skill of session.resourceLoader.getSkills().skills) add({ name: 'skill:' + skill.name, description: skill.description, source: 'skill' });
+    for (const skill of session.resourceLoader.getSkills().skills)
+      add({ name: 'skill:' + skill.name, description: skill.description, source: 'skill' });
   }
-  for (const template of session.promptTemplates) add({ name: template.name, description: template.description, source: 'template', argumentHint: template.argumentHint });
+  for (const template of session.promptTemplates)
+    add({
+      name: template.name,
+      description: template.description,
+      source: 'template',
+      argumentHint: template.argumentHint,
+    });
   return commands;
 }
 

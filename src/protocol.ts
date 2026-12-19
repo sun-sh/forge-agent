@@ -1,35 +1,41 @@
-import { randomUUID } from "node:crypto";
+import { randomUUID } from 'node:crypto';
 
-export type AgentErrorKind = "authentication" | "rate_limit" | "context_overflow" | "network" | "provider" | "tool" | "verification" | "stalled" | "budget" | "approval" | "internal";
+export type AgentErrorKind =
+  | 'authentication'
+  | 'rate_limit'
+  | 'context_overflow'
+  | 'network'
+  | 'provider'
+  | 'tool'
+  | 'verification'
+  | 'stalled'
+  | 'budget'
+  | 'approval'
+  | 'internal';
 
 export type JsonValue =
-  | null
-  | boolean
-  | number
-  | string
-  | JsonValue[]
-  | { [key: string]: JsonValue };
+  null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 
 export interface TextPart {
-  type: "text";
+  type: 'text';
   text: string;
 }
 
 export interface ImagePart {
-  type: "image";
-  mediaType: "image/png" | "image/jpeg" | "image/webp" | "image/gif";
+  type: 'image';
+  mediaType: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif';
   data: string;
 }
 
 export interface ToolCallPart {
-  type: "tool_call";
+  type: 'tool_call';
   id: string;
   name: string;
   input: unknown;
 }
 
 export interface ThinkingPart {
-  type: "thinking";
+  type: 'thinking';
   text: string;
 }
 
@@ -37,12 +43,12 @@ export type UserContent = string | Array<TextPart | ImagePart>;
 export type AssistantPart = TextPart | ToolCallPart | ThinkingPart;
 
 export interface SystemMessage {
-  role: "system";
+  role: 'system';
   content: string;
 }
 
 export interface UserMessage {
-  role: "user";
+  role: 'user';
   content: UserContent;
 }
 
@@ -55,17 +61,17 @@ export interface Usage {
 }
 
 export interface AssistantMessage {
-  role: "assistant";
+  role: 'assistant';
   content: AssistantPart[];
   model: string;
   provider: string;
-  stopReason: "stop" | "tool_calls" | "length" | "error" | "aborted";
+  stopReason: 'stop' | 'tool_calls' | 'length' | 'error' | 'aborted';
   usage?: Usage;
   errorMessage?: string;
 }
 
 export interface ToolResultMessage {
-  role: "tool";
+  role: 'tool';
   toolCallId: string;
   toolName: string;
   content: Array<TextPart | ImagePart>;
@@ -76,8 +82,8 @@ export interface ToolResultMessage {
 export type Message = SystemMessage | UserMessage | AssistantMessage | ToolResultMessage;
 
 export interface ToolApprovalPolicy {
-  mode: "never" | "always" | "remote";
-  risk: "low" | "medium" | "high";
+  mode: 'never' | 'always' | 'remote';
+  risk: 'low' | 'medium' | 'high';
   reason: string;
 }
 
@@ -85,7 +91,7 @@ export interface ToolDefinition<TInput = unknown> {
   name: string;
   description: string;
   inputSchema: Record<string, JsonValue>;
-  effect: "read" | "write" | "execute";
+  effect: 'read' | 'write' | 'execute';
   parallelSafe: boolean;
   approval?: ToolApprovalPolicy;
   parse?: (input: unknown) => TInput;
@@ -112,13 +118,12 @@ export interface ApprovalRequest {
   toolName: string;
   summary: string;
   detail: string;
-  risk: "low" | "medium" | "high";
+  risk: 'low' | 'medium' | 'high';
   reason: string;
 }
 
 export type ApprovalDecision =
-  | { type: "allow"; remember?: boolean }
-  | { type: "deny"; reason?: string };
+  { type: 'allow'; remember?: boolean } | { type: 'deny'; reason?: string };
 
 export interface ModelRequest {
   system: string;
@@ -136,7 +141,7 @@ export interface ModelToolSpec {
 
 export interface ModelResponse {
   parts: AssistantPart[];
-  stopReason: AssistantMessage["stopReason"];
+  stopReason: AssistantMessage['stopReason'];
   usage?: Usage;
   providerMetadata?: Record<string, JsonValue>;
 }
@@ -151,50 +156,68 @@ export interface ModelAdapter {
 }
 
 export type ModelStreamEvent =
-  | { type: "text_delta"; text: string }
-  | { type: "thinking_delta"; text: string }
-  | { type: "usage"; usage: Usage }
-  | { type: "response"; response: ModelResponse };
+  | { type: 'text_delta'; text: string }
+  | { type: 'thinking_delta'; text: string }
+  | { type: 'usage'; usage: Usage }
+  | { type: 'response'; response: ModelResponse };
 
 export type RuntimeEvent =
-  | { type: "run_start"; runId: string; sessionId: string }
-  | { type: "turn_start"; turn: number }
-  | { type: "text_delta"; text: string }
-  | { type: "thinking_delta"; text: string }
-  | { type: "tool_call_start"; callId: string; name: string; input: unknown }
-  | { type: "tool_call_end"; callId: string; name: string; result: ToolExecutionResult; durationMs: number }
-  | { type: "approval_request"; request: ApprovalRequest }
-  | { type: "approval_result"; requestId: string; decision: ApprovalDecision }
-  | { type: "status"; message: string }
-  | { type: "warning"; message: string }
-  | { type: "turn_end"; turn: number }
-  | { type: "run_end"; runId: string; status: "completed" | "failed" | "aborted" | "max_turns" | "verification_failed" | "budget_exceeded"; error?: string; errorKind?: AgentErrorKind };
+  | { type: 'run_start'; runId: string; sessionId: string }
+  | { type: 'turn_start'; turn: number }
+  | { type: 'text_delta'; text: string }
+  | { type: 'thinking_delta'; text: string }
+  | { type: 'tool_call_start'; callId: string; name: string; input: unknown }
+  | {
+      type: 'tool_call_end';
+      callId: string;
+      name: string;
+      result: ToolExecutionResult;
+      durationMs: number;
+    }
+  | { type: 'approval_request'; request: ApprovalRequest }
+  | { type: 'approval_result'; requestId: string; decision: ApprovalDecision }
+  | { type: 'status'; message: string }
+  | { type: 'warning'; message: string }
+  | { type: 'turn_end'; turn: number }
+  | {
+      type: 'run_end';
+      runId: string;
+      status:
+        | 'completed'
+        | 'failed'
+        | 'aborted'
+        | 'max_turns'
+        | 'verification_failed'
+        | 'budget_exceeded';
+      error?: string;
+      errorKind?: AgentErrorKind;
+    };
 
 export function createId(prefix: string): string {
-  return `${prefix}_${randomUUID().replaceAll("-", "").slice(0, 16)}`;
+  return `${prefix}_${randomUUID().replaceAll('-', '').slice(0, 16)}`;
 }
 
 export function text(value: string): TextPart {
-  return { type: "text", text: value };
+  return { type: 'text', text: value };
 }
 
 export function isAssistantMessage(message: Message): message is AssistantMessage {
-  return message.role === "assistant";
+  return message.role === 'assistant';
 }
 
 export function extractText(content: UserContent | Array<TextPart | ImagePart>): string {
-  if (typeof content === "string") return content;
+  if (typeof content === 'string') return content;
   return content
-    .filter((part): part is TextPart => part.type === "text")
+    .filter((part): part is TextPart => part.type === 'text')
     .map((part) => part.text)
-    .join("\n");
+    .join('\n');
 }
 
 export function assistantText(content: AssistantPart[]): string {
   return content
-    .filter((part): part is TextPart => part.type === "text")
+    .filter((part): part is TextPart => part.type === 'text')
     .map((part) => part.text)
-    .join("");
+    .join('');
 }
 
 export function estimateTokens(value: string): number {
