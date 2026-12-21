@@ -241,8 +241,8 @@ async function loadTasks() {
     });
   } catch (error) { if (request === tasksRequest && error.status !== 401) $('tasks-note').textContent = '任务中心暂不可用：' + error.message; }
 }
-function openTasks() { closeFilePicker(); closeModelPicker(); closeModePicker(); closeCommandPicker(); $('tasks-panel').classList.remove('hidden'); void loadTasks(); clearInterval(tasksTimer); tasksTimer = setInterval(() => void loadTasks(), 3000); $('tasks-close').focus(); }
-function closeTasks() { $('tasks-panel').classList.add('hidden'); clearInterval(tasksTimer); ++tasksRequest; }
+function openTasks() { closeFilePicker(); closeModelPicker(); closeModePicker(); closeCommandPicker(); $('tasks-panel').classList.remove('hidden'); $('tasks-backdrop')?.classList.remove('hidden'); void loadTasks(); clearInterval(tasksTimer); tasksTimer = setInterval(() => void loadTasks(), 3000); $('tasks-close').focus(); }
+function closeTasks() { $('tasks-panel').classList.add('hidden'); $('tasks-backdrop')?.classList.add('hidden'); clearInterval(tasksTimer); ++tasksRequest; }
 let queueSubmitting = false;
 async function enqueueComposedTask(event) {
   event.preventDefault();
@@ -2536,6 +2536,7 @@ $('delivery-card').addEventListener('click', (event) => { const button = event.t
 $('open-execution').addEventListener('click', () => { state.changes.reviewView = 'execution'; toggleChanges(true); });
 $('task-evidence').addEventListener('toggle', () => { if ($('task-evidence').open && state.changes.open && state.changes.reviewView === 'execution') void loadExecutionTimeline(); });
 $('tasks-close').addEventListener('click', closeTasks);
+$('tasks-backdrop')?.addEventListener('click', closeTasks);
 $('queue-task-form').addEventListener('submit', enqueueComposedTask);
 $('queue-list').addEventListener('click', async (event) => {
   const retry = event.target.closest('[data-retry-job]');
