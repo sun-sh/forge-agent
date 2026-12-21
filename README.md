@@ -15,12 +15,6 @@ Forge 基于 **Pi Coding Agent 1.4.0** 构建，Pi 负责模型与工具循环�
 
 *本地模拟服务下的 Edge 验收截图，展示界面而非模型编码成绩。[30 秒截图导览](docs/assets/walkthrough.gif)。*
 
-## 核心工程亮点
-
-- **Pi 上层的宿主控制层**：复用 Pi 1.4.0 负责模型与工具循环，Forge 聚焦任务状态机、检查点与中断恢复、执行预算，以及独立 worktree 中的子 Agent 补丁提案。
-- **防 TOCTOU 的验证与保护门禁**（`src/verification/protected.ts`）：逐层 `lstat` 校验祖先路径防 symlink 穿越、`realpath` 边界检查，并在读取前后比对 `ino / mtimeMs / ctimeMs / size` 与字节指纹，防止受保护文件在执行期间被篡改或误放行。
-- **以受控消融决定默认策略**：基于 SWE-bench Lite 5 题 × 3 轮对照实验（见下方[评测证据](#评测证据)），验证了默认开启独立模型审阅会增加开销并误拦通过补丁，因此默认保留自适应执行。
-
 ## 核心能力一览
 
 | 能力域 | 归属 | 说明与关键模块 |
@@ -35,7 +29,7 @@ Forge 基于 **Pi Coding Agent 1.4.0** 构建，Pi 负责模型与工具循环�
 | **上下文压缩与五维预算** | Pi + Forge | 自动/手动/可取消压缩；时长、回合、工具调用、生成 Token 与费用五维预算限额（`src/task/budget.ts`） |
 | **三层跨会话记忆** | Forge | `src/web/memory.ts`：`global / project / session` 三层记忆、四类标签、来源证据 `provenance` 与待审阅队列；`src/web/conversations.ts` 支持同项目旧会话按需引用 |
 | **异步子 Agent 与 Git Worktree 隔离** | Forge | `src/web/subagents.ts` 与 `src/task/worktrees.ts`：只读探索/审阅 + 独立 worktree 补丁提案，人工审阅应用后主项目复验 |
-| **SWE-bench 消融评测流水线** | Forge | 保留 45 次三组对照实测、外部 Oracle 与无 Key 补判工作流（`.github/workflows/swebench-*.yml`） |
+| **SWE-bench 消融评测流水线** | Forge | 45 次三组对照实测（据此保留 Adaptive 为默认策略，见[评测证据](#评测证据)）、外部 Oracle 与无 Key 补判工作流（`.github/workflows/swebench-*.yml`） |
 
 ## 快速启动
 
@@ -101,23 +95,11 @@ flowchart TD
 | `src/tools/command.ts` | 验证和本机终端共用的有界命令执行器 |
 | Pi Coding Agent SDK | 模型/工具回合、Provider、会话、压缩、MCP、Skills 与资源发现 |
 
-中文读者可从[架构深读](docs/architecture-deep-dive.md)了解组件关系、任务流程和设计取舍；上方代码表给出源码定位。简明组件总览另有[英文版](docs/architecture.md)。
+## 运行约定
 
-## 核心行为
-
-| 需要 | Forge 的处理 |
-| --- | --- |
-| **检查可交付性** | 配置验证绑定工作区和规则指纹；保护文件变化即使测试通过也会失败。历史通过与当前通过分开展示。 |
-| **可选的规划闭环** | 调研同时产出简短计划，缺失时才补独立规划；实现后验证并独立审阅，附有界历史命令回执，修复后聚焦复查；约束与验收完整保留，模型推断不增加用户要求。 |
-| **中断后继续** | 保留 Pi 会话与当前文件，从有效的已保存阶段继续；不重复追加原始请求，不自动重放工具调用。验证/审阅阶段恢复先重新验证。 |
-| **交付文件可见** | 任务卡列出 Forge 观察到的文件工具写入/修改，可点击打开；shell 创建的文件目前不保证进入交付清单，可在右侧“文件”面板浏览。 |
-| **紧凑的可视化** | 项目组织会话与分支，用户消息靠右，过程默认折叠；右侧查看差异、文件、终端与执行历史，聊天框旁展示暂停原因。 |
-| **会话独立、按需引用** | 后台任务运行时可切换其他会话或新建对话；模型、推理强度和模式选择按会话暂存，下一条消息生效。明确要求引用同项目旧对话时，可检索并分段读取来源；不自动合并历史。 |
-| **受控的并行工作** | 最多 3 个不同项目排队并行；子 Agent 可只读探索/审阅，worker 在独立 worktree 提出补丁，主项目由用户审阅应用并验证。 |
-
-规划与独立审阅是显式选择的实验流程，默认保持自适应。Reviewer 标准上限为 5 分钟、24 回合、120 次工具、32,000 生成 token 和 $4 预算（扩展档需显式开启）；预算耗尽、证据不足和具体缺陷会分别记录，审阅结论不等于外部验收。详见[审阅结果](docs/review-outcomes.md#中文)与[子 Agent 设计](docs/subagents.md)。
-
-网页搜索与网址正文读取默认可用，无需搜索 API Key，可在 **设置 → 工具** 中开关并测试连接；需要交互或登录的动态网页通过浏览器 MCP 接入。模型管理、MCP、Skills、上下文压缩与分层记忆均可在界面中管理。普通 worker 不授予 shell、MCP 或嵌套委派权限，适合有界文件任务。
+- **交付与验收分离**：实现结束统一标记为“已实现 · 需求未验收”（`result.status=implemented_unverified`）；配置检查通过与独立模型审阅通过分别记录，工作区变化后历史检查自动过期。详见[结果语义](docs/task-results.md)。
+- **可选的规划与独立审阅**：默认保持 Adaptive 自适应执行；仅显式选择“规划并执行”时启用阶段编排与独立 Reviewer（标准上限 5 分钟 / 24 回合 / 120 工具 / 32K 输出 token / $4，见[审阅结果](docs/review-outcomes.md#中文)）。
+- **受控并行与联网**：最多 3 个不同项目排队并行；普通 worker 无 shell、MCP 或嵌套委派权限（见[子 Agent 设计](docs/subagents.md)）。公网搜索与正文读取默认可用、无需 API Key，可在 **设置 → 工具** 开关。
 
 ## 配置验证与保护路径
 
@@ -134,19 +116,13 @@ flowchart TD
 }
 ```
 
-只接受 `verify`、`verifyRetries`、`protect`，未知字段报错。命令需要项目信任，失败输出原样返回模型且不会以成功退出。`protect` 接受字面项目相对路径，执行前的用户脏改动作为保护基线，任何变化或无法完整观察都会阻止交付。详情见 [Schema](forge-agent.schema.json) 与[使用说明](docs/usage.md)。
-
-实现结束统一标记为“已实现 · 需求未验收”（`result.status=implemented_unverified`）。“配置检查通过”与“独立模型审阅通过”各自只代表对应证据，过期检查会重新显示待检查。未配置验证命令时显示“未配置自动验证”，模型主动调用 `run_verification` 与宿主检查共享同一状态。单条回复触及最大输出（含仅思考无正文/工具调用）时，Web 宿主最多续接两次并受同一任务预算约束。详情见[结果语义](docs/task-results.md)。
+仅接受 `verify`、`verifyRetries`、`protect`（未知字段报错）；命令需项目信任，失败输出原样返回模型。`protect` 接受字面项目相对路径，执行前的用户脏改动作为基线，任何变更或无法完整观察都会阻止交付。详见 [Schema](forge-agent.schema.json) 与[使用说明](docs/usage.md)。
 
 ## 长任务与本机数据
 
-新安装单段默认 90 分钟、240 模型回合、500 工具调用、300,000 生成 token，累计请求 token 默认只统计，费用上限 $40。**设置 → 关于 → 执行预算** 提供四小时长任务预设，保留原费用上限，保存后在下一次执行或继续时生效；已有配置不被覆盖。
+新安装单段默认 90 分钟、240 回合、500 工具调用、300,000 生成 token、费用上限 $40（**设置 → 关于 → 执行预算** 提供四小时预设）。触及上限会保存状态并说明原因，点击继续开启新预算段且保留基线与修复计数。
 
-达到上限会保存状态并说明原因；点击继续开启新的有界用量段，目标、保护基线和已用修复次数保留。后台运行见[运行与恢复](docs/operations.md)。
-
-数据默认在 `~/.forge-agent`，支持 `FORGE_AGENT_HOME` 及旧 `PFORGE_HOME` / `~/.pforge`。新项目集中管理，主动打开的外部文件夹在原位置工作。远程模型仍会收到相关内容；Agent、MCP、扩展和命令拥有启动者系统权限，信任与 worktree 都不是 OS 沙箱。中文边界见[使用指南本机安全章节](docs/usage.md#本机数据与安全)；更完整的策略为英文版 [SECURITY.md](SECURITY.md)。
-
-中文安全入口：[安全边界说明](docs/security.zh.md)。英文版 SECURITY.md 提供完整威胁模型和控制清单。
+数据默认在 `~/.forge-agent`（支持 `FORGE_AGENT_HOME` 及旧 `PFORGE_HOME` / `~/.pforge`）。Agent、MCP、扩展和命令拥有启动者系统权限，项目信任与 worktree 都不是 OS 沙箱。完整威胁模型见[安全边界说明（中文）](docs/security.zh.md)与英文版 [SECURITY.md](SECURITY.md)。
 
 ## 评测证据
 

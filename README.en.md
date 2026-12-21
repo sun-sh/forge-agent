@@ -15,12 +15,6 @@ Forge is built on **Pi Coding Agent 1.4.0**, which owns model and tool turns. Fo
 
 *Edge acceptance screenshot using an isolated local fixture service; demonstrates the UI rather than model coding scores. [30-second screenshot walkthrough](docs/assets/walkthrough.gif).*
 
-## Key Engineering Highlights
-
-- **Host control layer above Pi 1.4.0**: Pi owns the model/tool loop while Forge implements durable task state, checkpoints, interruption recovery, execution budgets, and worktree-isolated subagent patch proposals.
-- **TOCTOU-resistant protected-path & verification gate** (`src/verification/protected.ts`): validates every ancestor with `lstat` against symlink traversal, enforces `realpath` containment, and compares `ino / mtimeMs / ctimeMs / size` plus byte digests before and after reads so modified or unobservable protected paths block delivery.
-- **Evidence-driven defaults via SWE-bench Lite ablation**: a controlled 5-issue × 3-run workflow comparison (see [Evaluation evidence](#evaluation-evidence)) showed default independent review adds token overhead and blocks passing patches, keeping Adaptive execution as the default.
-
 ## Capabilities at a Glance
 
 | Area | Owner | Details & Key Modules |
@@ -35,7 +29,7 @@ Forge is built on **Pi Coding Agent 1.4.0**, which owns model and tool turns. Fo
 | **Compaction & 5-dimension budgets** | Pi + Forge | Automatic/manual/cancellable compaction plus duration, turn, tool-call, output-token, and USD cost limits (`src/task/budget.ts`) |
 | **3-tier cross-session memory** | Forge | `src/web/memory.ts`: `global / project / session` layers, 4 item kinds, provenance tracking, review queue, plus on-demand same-project session references (`src/web/conversations.ts`) |
 | **Async subagents & Git worktree isolation** | Forge | `src/web/subagents.ts` and `src/task/worktrees.ts`: read-only exploration/review and worktree-isolated patch proposals verified in the main repo after approval |
-| **SWE-bench ablation pipeline** | Forge | Retained 45-run three-arm workflow comparison, external oracle grading, and keyless regrading workflows (`.github/workflows/swebench-*.yml`) |
+| **SWE-bench ablation pipeline** | Forge | 45-run three-arm comparison (keeping Adaptive as the default; see [Evaluation evidence](#evaluation-evidence)), external oracle grading, and keyless regrading workflows (`.github/workflows/swebench-*.yml`) |
 
 ## Start locally
 
@@ -99,23 +93,11 @@ A Web request enters the Forge host layer, which creates and tracks the task whi
 | `src/tools/command.ts` | Bounded command executor shared by verification and local terminal actions |
 | Pi Coding Agent SDK | Model/tool turns, providers, sessions, compaction, MCP, Skills and resource discovery |
 
-See [architecture overview](docs/architecture.md) for component relationships and the Chinese [Architecture Deep Dive](docs/architecture-deep-dive.md) for state, permission and recovery tradeoffs.
+## Operational conventions
 
-## Core behavior
-
-| Need | Forge behavior |
-| --- | --- |
-| **Check delivery** | Verification binds to workspace and configuration fingerprints. Changed protected files fail delivery even when tests pass. Historical passes remain distinct from current evidence. |
-| **Opt into planning** | Inspection returns a concise plan in the same handoff; a separate planning call is a fallback. Implementation, verification and independent review preserve requirements; bounded historical command receipts inform review, and repair reviews focus on prior findings. Model interpretations do not add user authority. |
-| **Continue interrupted work** | Reuse the Pi conversation and files at a valid saved phase, without appending the original request or replaying tools. Interrupted verify/review begins with fresh verification. |
-| **Make delivery files visible** | The task lists file-tool writes/edits observed by Forge and opens them in the viewer. Shell-created files are not guaranteed to appear in that list; browse them in the right-side Files panel. |
-| **Keep the UI focused** | Project-based conversations and forks, right-aligned user messages and folded process output. Changes, files, terminal and execution records live on the right; pause reasons appear beside the composer. |
-| **Keep conversations independent** | Switch chats or start a new one while a task runs in the background. Model, effort and mode choices stay with each chat and take effect on its next message. On request, search and read bounded references from other conversations in the same project, without automatically merging history. |
-| **Bound parallel work** | Queue up to three different projects. Subagents explore/review with readers; workers propose changes in isolated worktrees for user-reviewed application and main-project verification. |
-
-Planned execution and independent review are explicit experimental options; adaptive remains the default. Standard reviewer limits are 5 minutes, 24 turns, 120 tool calls, 32,000 output tokens, and a $4 ceiling (extended limits are opt-in). Budget exhaustion, missing evidence, and concrete findings are tracked separately, and model review does not replace external acceptance. See [review outcomes](docs/review-outcomes.md) and [subagent design](docs/subagents.md).
-
-Public web search and URL text reading work out of the box without a search API key, with an opt-out and connection test under **Settings → Tools**; interactive or authenticated pages use browser MCP. Models, MCP, Skills, compaction, and scoped reference memory are managed in the UI. Ordinary workers have no shell, MCP, or nested delegation and fit bounded file tasks.
+- **Delivery vs. acceptance**: implementation finishes as **implemented · unverified** (`result.status=implemented_unverified`). Configured checks and independent model review remain separate evidence, and stale checks revert to pending. See [task results](docs/task-results.md).
+- **Opt-in planning & review**: Adaptive execution stays the default. Staged planning and independent review are opt-in experimental workflows (standard reviewer limits: 5 min / 24 turns / 120 tool calls / 32K output tokens / $4; see [review outcomes](docs/review-outcomes.md)).
+- **Bounded parallelism & web tools**: up to 3 different projects queue in parallel; ordinary workers have no shell, MCP, or nested delegation (see [subagent design](docs/subagents.md)). Public web search and URL reading work out of the box without a search API key and can be toggled under **Settings → Tools**.
 
 ## Configure verification and protected paths
 
@@ -132,17 +114,13 @@ Create `forge-agent.json` in the target project root; YAML is also supported:
 }
 ```
 
-Only `verify`, `verifyRetries`, and `protect` are accepted; unknown fields fail. Commands require project trust, and exact failure output returns to the model without producing a successful exit. `protect` accepts literal project-relative paths; pre-existing dirty edits form the baseline, and changes or incomplete observations block delivery. See the [schema](forge-agent.schema.json) and [user guide](docs/usage.en.md).
-
-Implementation finishes as **implemented · unverified** (`result.status=implemented_unverified`). Configured checks and model review represent separate evidence, and stale checks revert to pending inspection. Unconfigured projects report **checks not configured** consistently across both host and model-initiated `run_verification` calls. Output-limit stops (including reasoning-only responses) trigger at most two continuations under the same task budget. See [task results](docs/task-results.md) for lifecycle and API semantics.
+Only `verify`, `verifyRetries`, and `protect` are accepted (unknown fields fail). Commands require project trust, and failure output returns verbatim to the model. `protect` accepts literal project-relative paths; pre-existing dirty edits form the baseline, and changes or incomplete observations block delivery. See the [schema](forge-agent.schema.json) and [user guide](docs/usage.en.md).
 
 ## Long tasks and local data
 
-New installations allow 90 minutes, 240 model turns, 500 tool calls and 300,000 generated tokens per segment, with cumulative request tokens measured by default and a $40 cost ceiling. **Settings → About → Execution budget** provides a four-hour preset that preserves the cost ceiling. Saving affects the next execution or continuation; existing saved limits remain unchanged.
+New installations allow 90 minutes, 240 turns, 500 tool calls, 300,000 generated tokens, and a $40 cost ceiling per segment (**Settings → About → Execution budget** offers a four-hour preset). Reaching a limit saves state and explains why; continuing opens a new segment while preserving requirements, baselines, and repair counts.
 
-Reaching a limit preserves state and explains why execution stopped. Continue starts a new bounded usage segment while retaining requirements, the protection baseline and consumed repair count. See [operations and recovery](docs/operations.md) for detached execution.
-
-Data defaults to `~/.forge-agent`, with `FORGE_AGENT_HOME` and legacy `PFORGE_HOME` / `~/.pforge` support. Managed projects are centralized; external folders stay in place. Remote models still receive relevant content. Tools, MCP, extensions and commands have the launching user's OS permissions; trust and worktrees are not OS sandboxes. See [SECURITY.md](SECURITY.md).
+Data defaults to `~/.forge-agent` (`FORGE_AGENT_HOME` and legacy `PFORGE_HOME` / `~/.pforge` supported). Tools, MCP, extensions, and commands run with the launching user's OS permissions; trust and worktrees are not OS sandboxes. See [SECURITY.md](SECURITY.md) (and the Chinese summary in [docs/security.zh.md](docs/security.zh.md)).
 
 ## Evaluation evidence
 
