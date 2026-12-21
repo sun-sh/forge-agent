@@ -21,6 +21,22 @@ Forge is built on **Pi Coding Agent 1.4.0**, which owns model and tool turns. Fo
 - **TOCTOU-resistant protected-path & verification gate** (`src/verification/protected.ts`): validates every ancestor with `lstat` against symlink traversal, enforces `realpath` containment, and compares `ino / mtimeMs / ctimeMs / size` plus byte digests before and after reads so modified or unobservable protected paths block delivery.
 - **Evidence-driven defaults via SWE-bench Lite ablation**: a controlled 5-issue × 3-run workflow comparison (see [Evaluation evidence](#evaluation-evidence)) showed default independent review adds token overhead and blocks passing patches, keeping Adaptive execution as the default.
 
+## Capabilities at a Glance
+
+| Area | Owner | Details & Key Modules |
+| --- | --- | --- |
+| **Dual workspace** | Forge + Pi | Local Web workspace (Git diff, file browser, bounded terminal, task center) plus Pi TUI client |
+| **Coding tools & bounded execution** | Pi + Forge | Pi built-in read/write/edit/search/shell tools; Forge adds `src/tools/command.ts` timeouts and process-tree termination (legacy self-built runtime preserved at tag `archive-prototype-v0.1`) |
+| **Task state machine & recovery** | Forge | `src/task/controller.ts`, checkpoints, output-limit continuation, and restart recovery without replaying side effects |
+| **MCP protocol ecosystem** | Forge + Pi | `src/web/mcp.ts`: stdio + Streamable HTTP, OAuth PKCE, `Codemode / Deferred / Direct / Hidden` exposure modes, and idle reconnection |
+| **Skills & slash commands** | Forge + Pi | 11 built-in slash commands plus project skill/template discovery, local directory import, preview, toggle, and hot reload (`src/web/skills.ts`) |
+| **Lifecycle extensions & verification gate** | Forge + Pi | Verification, shell timeout, and behavior gates wired via Pi `ExtensionFactory`; strict `forge-agent.json` schema |
+| **Security boundaries & TOCTOU-resistant protection** | Forge | `src/verification/protected.ts` ancestor `lstat` + `realpath` + `ino/mtime/size` checks, project trust, read-only Plan/Ask modes, token + HttpOnly cookie gateway auth, and DNS IP pinning against SSRF (`src/web/network.ts`) |
+| **Compaction & 5-dimension budgets** | Pi + Forge | Automatic/manual/cancellable compaction plus duration, turn, tool-call, output-token, and USD cost limits (`src/task/budget.ts`) |
+| **3-tier cross-session memory** | Forge | `src/web/memory.ts`: `global / project / session` layers, 4 item kinds, provenance tracking, review queue, plus on-demand same-project session references (`src/web/conversations.ts`) |
+| **Async subagents & Git worktree isolation** | Forge | `src/web/subagents.ts` and `src/task/worktrees.ts`: read-only exploration/review and worktree-isolated patch proposals verified in the main repo after approval |
+| **SWE-bench ablation pipeline** | Forge | Retained 45-run three-arm workflow comparison, external oracle grading, and keyless regrading workflows (`.github/workflows/swebench-*.yml`) |
+
 ## Start locally
 
 Prepare Git, Node.js **>= 22.19.0**, and an available model service:
