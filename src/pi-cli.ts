@@ -130,12 +130,18 @@ export function credentialStatus(
   return { configured: false, detail: 'not configured (start forge-agent, then use /login)' };
 }
 
+export function isSupportedNodeVersion(version = process.versions.node): boolean {
+  const [major = 0, minor = 0] = version.split('.').map((part) => Number.parseInt(part, 10) || 0);
+  return major > 22 || (major === 22 && minor >= 19);
+}
+
 async function doctor(cwd: string, home: string): Promise<number> {
   const loaded = loadConfig(cwd);
   const settingsPath = join(home, 'settings.json');
   const credentials = credentialStatus(home);
+  const nodeOk = isSupportedNodeVersion(process.versions.node);
   const checks: Array<[string, string, boolean]> = [
-    ['Node', process.version, Number(process.versions.node.split('.')[0]) >= 22],
+    ['Node', nodeOk ? process.version : `${process.version} (requires >= 22.19.0)`, nodeOk],
     ['Workspace', cwd, true],
     ['Data directory', home, true],
     ['Pi core', PI_VERSION, true],

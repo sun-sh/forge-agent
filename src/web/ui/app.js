@@ -1088,8 +1088,21 @@ function closeCommandPicker() {
 }
 function positionCommandPicker() {
   if (!state.commandInput) return;
-  const picker = $('command-picker'); positionPicker(picker, state.commandInput.closest('form'), 430);
-  picker.style.maxHeight = Math.min(390, parseFloat(picker.style.maxHeight)) + 'px';
+  const picker = $('command-picker');
+  const form = state.commandInput.closest('form');
+  const rect = form?.getBoundingClientRect();
+  const below = rect ? window.innerHeight - rect.bottom - 20 : 0;
+  if (rect && !state.sessionId && below >= 220) {
+    const width = Math.min(430, window.innerWidth - 24);
+    picker.style.width = width + 'px';
+    picker.style.left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12)) + 'px';
+    picker.style.top = Math.max(12, rect.bottom + 8) + 'px';
+    picker.style.bottom = 'auto';
+    picker.style.maxHeight = Math.min(340, below) + 'px';
+    return;
+  }
+  positionPicker(picker, form, 430);
+  picker.style.maxHeight = Math.min(320, parseFloat(picker.style.maxHeight)) + 'px';
 }
 function renderCommandPicker() {
   const input = state.commandInput; if (!input) return;
@@ -1169,7 +1182,7 @@ async function executeCommand(input, command, args = '') {
       case 'mcp': await openSettings('mcp'); break;
       case 'help':
         $('help-commands').innerHTML = builtinCommands.map((item) => '<div><code>/' + esc(item.name) + '</code><span>' + esc(item.description) + '</span></div>').join('');
-        $('help-modal').classList.remove('hidden'); $('help-close').focus(); break;
+        $('help-modal').classList.remove('hidden'); queueMicrotask(() => $('help-close').focus()); break;
       default: {
         const message = '/' + command.name + (args ? ' ' + args : '');
         ok = state.sessionId ? await sendFollowup(message, true) : await sendPrompt(message, true); break;
@@ -2015,7 +2028,7 @@ async function openSettings(tab, editModel) {
     const renderCatalog = () => {
       const query = $('model-search').value.trim().toLowerCase();
       const filtered = models.filter((model) => (!providerSelect.value || model.provider === providerSelect.value) && (model.name + ' ' + model.id + (model.reasoning ? ' 推理' : '') + (model.input.includes('image') ? ' 视觉' : '')).toLowerCase().includes(query));
-      $('model-list').innerHTML = filtered.slice(0, visibleLimit).map(modelCard).join('') || '<div class="settings-note">暂无匹配模型。请先在“连接”中保存对应 Provider 的凭据。</div>';
+      $('model-list').innerHTML = filtered.slice(0, visibleLimit).map(modelCard).join('') || '<div class="settings-note">暂无匹配模型。请先在“服务”中保存对应 Provider 的凭据。</div>';
       $('model-count').textContent = '显示 ' + Math.min(visibleLimit, filtered.length) + ' / ' + filtered.length + ' 个';
       $('more-models').classList.toggle('hidden', filtered.length <= visibleLimit);
     };

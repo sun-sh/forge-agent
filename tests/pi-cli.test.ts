@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../src/config.js";
-import { brandedHelp, brandedVersion, credentialStatus, parsePforgeArgs } from "../src/pi-cli.js";
+import { brandedHelp, brandedVersion, credentialStatus, isSupportedNodeVersion, parsePforgeArgs } from "../src/pi-cli.js";
 import { pforgeHome, configurePforgeEnvironment } from "../src/pforge-home.js";
 import { localBrowserCommand } from "../src/web/open-browser.js";
 
@@ -100,6 +100,14 @@ describe("Forge Agent CLI helpers", () => {
     const root = await mkdtemp(join(tmpdir(), "pforge-strict-config-"));
     await writeFile(join(root, filename), JSON.stringify({ verify: [], sandboxMode: "workspace" }), "utf8");
     expect(() => loadConfig(root)).toThrow(/Unrecognized key/);
+  });
+
+  it("requires Node >= 22.19.0 in doctor checks", () => {
+    expect(isSupportedNodeVersion("22.11.0")).toBe(false);
+    expect(isSupportedNodeVersion("22.18.9")).toBe(false);
+    expect(isSupportedNodeVersion("22.19.0")).toBe(true);
+    expect(isSupportedNodeVersion("22.20.0")).toBe(true);
+    expect(isSupportedNodeVersion("24.0.0")).toBe(true);
   });
 
 });

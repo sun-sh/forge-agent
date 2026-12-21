@@ -10,7 +10,7 @@
   <div class="app-shell">
     <aside class="sidebar" id="sidebar">
       <div class="sidebar-top">
-        <button class="brand" id="brand-button" aria-label="New task">
+        <button class="brand" id="brand-button" aria-label="新建对话">
           <span class="brand-mark">F</span><span class="brand-name">Forge Agent</span>
         </button>
         <button class="new-chat" id="new-chat-button" title="新对话" aria-label="新对话"><span data-icon="newChat"></span></button>
@@ -130,7 +130,7 @@
   </section>
   <div class="drawer-backdrop hidden" id="drawer-backdrop"></div>
   <div class="subagent-menu hidden" id="subagent-menu" role="dialog" aria-label="子任务列表"><div class="subagent-menu-title"><span>子任务</span><small>独立上下文 · 只读协作</small></div><div id="subagent-list"></div></div>
-  <aside class="drawer hidden" id="drawer"><div class="drawer-header"><h2 id="drawer-title">设置</h2><button class="icon-button" id="drawer-close">×</button></div><div class="drawer-body" id="drawer-body"></div></aside>
+  <aside class="drawer hidden" id="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title"><div class="drawer-header"><h2 id="drawer-title">设置</h2><button class="icon-button" id="drawer-close" aria-label="关闭设置">×</button></div><div class="drawer-body" id="drawer-body"></div></aside>
   <div class="modal hidden" id="folder-modal" role="dialog" aria-modal="true" aria-labelledby="project-picker-title"><div class="modal-card folder-card">
     <div class="modal-header"><div><span class="kicker">PROJECT</span><h2 id="project-picker-title">选择项目</h2></div><button type="button" class="icon-button" id="folder-close" aria-label="关闭项目选择">×</button></div>
     <form id="managed-project-form" class="managed-project-form"><label for="managed-project-name">新建项目</label><div class="project-create-row"><input id="managed-project-name" maxlength="120" placeholder="项目名称（可选）" autocomplete="off"><button type="submit" class="button primary" id="create-managed-project">创建项目</button></div><p>统一保存到 <code id="managed-root-label"></code></p></form>
