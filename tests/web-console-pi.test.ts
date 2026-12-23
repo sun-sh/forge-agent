@@ -391,7 +391,13 @@ describe("pforge Pi web console", () => {
         if (!latest.running) break;
       }
       expect(latest).toMatchObject({ running: false, outcome: "completed", task: { status: "completed", phase: "complete", validation: "unconfigured" } });
-      expect(latest.task.artifacts).toEqual([{ path: "index.html", operation: "write" }, { path: behaviorFixtureSource.path, operation: "write" }]);
+      expect(latest.task.artifacts).toHaveLength(2);
+      expect(latest.task.artifacts).toEqual(
+        expect.arrayContaining([
+          { path: "index.html", operation: "write" },
+          { path: behaviorFixtureSource.path, operation: "write" },
+        ]),
+      );
       expect(latest.verification).toMatchObject({ status: "skipped" });
       expect(latest.verification.report).toBeUndefined();
       expect(latest.messages.some((message: any) => message.role === "toolResult" && message.toolName === "run_verification" && !message.isError)).toBe(true);

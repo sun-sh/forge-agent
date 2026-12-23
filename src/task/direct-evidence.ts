@@ -1,0 +1,248 @@
+import { z } from 'zod';
+import { classifyCommandReceipt, sensitiveCommandEvidence } from './review-evidence.js';
+import { isCodeFilePath } from '../verification/test-discovery.js';
+
+interface BranchEntry {
+  type: string;
+  customType?: string;
+  data?: unknown;
+  message?: unknown;
+}
+
+export const directTestEvidenceSchema = z
+  .object({
+    version: z.literal(1),
+    status: z.enum([
+      'no_code_edits',
+      'passed_after_edit',
+      'failed_after_edit',
+      'zero_tests_after_edit',
+      'missing_after_edit',
+      'untested_no_affected',
+    ]),
+    editedCodeFiles: z.array(z.string().max(4096)).max(50),
+    affectedTests: z.array(z.string().max(4096)).max(12),
+    testRunsAfterEdit: z.number().int().min(0).max(500),
+    passedTestsAfterEdit: z.number().int().min(0).max(500),
+    failedTestsAfterEdit: z.number().int().min(0).max(500),
+    zeroTestsAfterEdit: z.number().int().min(0).max(500),
+    lastTestOutcome: z.enum(['passed', 'failed', 'zero_tests', 'unknown']).optional(),
+    lastFailedCommand: z.string().max(400).optional(),
+  })
+  .strict();
+
+export type DirectTestEvidence = z.infer<typeof directTestEvidenceSchema>;
+
+function extractText(content: unknown): string {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return content
+    .map((part) => {
+      if (!part || typeof part !== 'object') return '';
+      const record = part as Record<string, unknown>;
+      return record['type'] === 'text' && typeof record['text'] === 'string' ? record['text'] : '';
+    })
+    .filter(Boolean)
+    .join('\n');
+}
+
+function shellCommandFromArgs(args: unknown): string | undefined {
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return undefined;
+  const cmd = (args as Record<string, unknown>)['command'];
+  return typeof cmd === 'string' && cmd.trim() ? cmd.trim() : undefined;
+}
+
+function pathFromArgs(args: unknown): string | undefined {
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return undefined;
+  const raw = (args as Record<string, unknown>)['path'];
+  return typeof raw === 'string' && raw.trim()
+    ? raw.trim().replaceAll('\\', '/').replace(/^\.\//, '')
+    : undefined;
+}
+
+/**
+ * Inspects builtin file-edit and shell tool receipts for the current `direct`
+ * task to deterministically check whether tests were executed and passed AFTER
+ * the final code edit.
+ */
+export function evaluateDirectEvidence(
+  entries: ReadonlyArray<BranchEntry>,
+  taskId: string,
+  builtinShellTools: ReadonlySet<string>,
+  affectedTests: ReadonlyArray<string> = [],
+  extraEditedFiles: ReadonlyArray<string> = [],
+): DirectTestEvidence {
+  // Slice entries belonging to this task (after its first pforge.task entry).
+  let startIndex = -1;
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i]!;
+    if (entry.type === 'custom' && entry.customType === 'pforge.task') {
+      const data = entry.data as { id?: string } | undefined;
+      if (data?.id === taskId) {
+        startIndex = i;
+        break;
+      }
+    }
+  }
+  const relevant = startIndex >= 0 ? entries.slice(startIndex) : entries.slice(-200);
+
+  const callMeta = new Map<string, { name: string; command?: string; path?: string }>();
+  const editedSet = new Set<string>();
+  const events: Array<
+    | { kind: 'code_edit'; path: string }
+    | {
+        kind: 'shell';
+        command: string;
+        classification: ReturnType<typeof classifyCommandReceipt>;
+      }
+  > = [];
+
+  for (const entry of relevant) {
+    if (entry.type !== 'message' || !entry.message || typeof entry.message !== 'object') continue;
+    const message = entry.message as Record<string, unknown>;
+    if (message['role'] === 'assistant' && Array.isArray(message['content'])) {
+      for (const block of message['content'] as Array<Record<string, unknown>>) {
+        if (block?.['type'] !== 'toolCall') continue;
+        const id = typeof block['id'] === 'string' ? block['id'] : '';
+        const name = typeof block['name'] === 'string' ? block['name'] : '';
+        if (!id || !name) continue;
+        callMeta.set(id, {
+          name,
+          command: shellCommandFromArgs(block['arguments']),
+          path: pathFromArgs(block['arguments']),
+        });
+      }
+      continue;
+    }
+    if (message['role'] === 'toolResult') {
+      const toolCallId = typeof message['toolCallId'] === 'string' ? message['toolCallId'] : '';
+      const toolName =
+        typeof message['toolName'] === 'string'
+          ? message['toolName']
+          : (callMeta.get(toolCallId)?.name ?? '');
+      const isError = Boolean(message['isError']);
+      const meta = callMeta.get(toolCallId);
+
+      if ((toolName === 'write' || toolName === 'edit') && !isError && meta?.path) {
+        if (isCodeFilePath(meta.path)) {
+          editedSet.add(meta.path);
+          events.push({ kind: 'code_edit', path: meta.path });
+        }
+        continue;
+      }
+
+      if (builtinShellTools.has(toolName) && meta?.command) {
+        const output = extractText(message['content']);
+        const classification = classifyCommandReceipt(meta.command, output, isError);
+        events.push({ kind: 'shell', command: meta.command, classification });
+      }
+    }
+  }
+
+  for (const path of extraEditedFiles) {
+    const normalized = path.replaceAll('\\', '/').replace(/^\.\//, '');
+    if (isCodeFilePath(normalized)) editedSet.add(normalized);
+  }
+
+  const editedCodeFiles = [...editedSet].sort().slice(0, 50);
+  const boundedAffected = [...new Set(affectedTests)].slice(0, 12);
+
+  if (!editedCodeFiles.length) {
+    return directTestEvidenceSchema.parse({
+      version: 1,
+      status: 'no_code_edits',
+      editedCodeFiles: [],
+      affectedTests: boundedAffected,
+      testRunsAfterEdit: 0,
+      passedTestsAfterEdit: 0,
+      failedTestsAfterEdit: 0,
+      zeroTestsAfterEdit: 0,
+    });
+  }
+
+  let lastEditIdx = -1;
+  for (let i = 0; i < events.length; i++) {
+    if (events[i]!.kind === 'code_edit') lastEditIdx = i;
+  }
+
+  const postEditShells = events
+    .slice(lastEditIdx + 1)
+    .filter((event): event is Extract<typeof event, { kind: 'shell' }> => event.kind === 'shell');
+
+  let testRunsAfterEdit = 0;
+  let passedTestsAfterEdit = 0;
+  let failedTestsAfterEdit = 0;
+  let zeroTestsAfterEdit = 0;
+  let lastTestOutcome: DirectTestEvidence['lastTestOutcome'];
+  let lastFailedCommand: string | undefined;
+
+  for (const run of postEditShells) {
+    if (run.classification.kind !== 'test') continue;
+    testRunsAfterEdit++;
+    lastTestOutcome = run.classification.outcome;
+    if (run.classification.outcome === 'passed') passedTestsAfterEdit++;
+    else if (run.classification.outcome === 'failed') {
+      failedTestsAfterEdit++;
+      lastFailedCommand = sensitiveCommandEvidence(run.command)
+        ? '<redacted command>'
+        : run.command.slice(0, 300);
+    } else if (run.classification.outcome === 'zero_tests') {
+      zeroTestsAfterEdit++;
+    }
+  }
+
+  const status: DirectTestEvidence['status'] =
+    lastTestOutcome === 'failed'
+      ? 'failed_after_edit'
+      : passedTestsAfterEdit > 0
+        ? 'passed_after_edit'
+        : zeroTestsAfterEdit > 0
+          ? 'zero_tests_after_edit'
+          : boundedAffected.length > 0
+            ? 'missing_after_edit'
+            : 'untested_no_affected';
+
+  return directTestEvidenceSchema.parse({
+    version: 1,
+    status,
+    editedCodeFiles,
+    affectedTests: boundedAffected,
+    testRunsAfterEdit,
+    passedTestsAfterEdit,
+    failedTestsAfterEdit,
+    zeroTestsAfterEdit,
+    ...(lastTestOutcome ? { lastTestOutcome } : {}),
+    ...(lastFailedCommand ? { lastFailedCommand } : {}),
+  });
+}
+
+export function shouldNudgeDirectEvidence(evidence: DirectTestEvidence): boolean {
+  return (
+    evidence.status === 'failed_after_edit' ||
+    evidence.status === 'zero_tests_after_edit' ||
+    evidence.status === 'missing_after_edit'
+  );
+}
+
+export function directEvidenceFollowupPrompt(evidence: DirectTestEvidence): string {
+  const affectedLine = evidence.affectedTests.length
+    ? `Discovered related test file(s): ${evidence.affectedTests.join(', ')}.`
+    : '';
+  if (evidence.status === 'failed_after_edit') {
+    return (
+      `HOST DIRECT EVIDENCE GATE: Your latest test run after editing ${evidence.editedCodeFiles.join(', ')} FAILED` +
+      (evidence.lastFailedCommand ? ` (\`${evidence.lastFailedCommand}\`)` : '') +
+      `. Diagnose and fix the failure, re-run the focused tests to confirm they pass without regressions, and verify against the exact original request before finishing. ${affectedLine}`
+    ).trim();
+  }
+  if (evidence.status === 'zero_tests_after_edit') {
+    return (
+      `HOST DIRECT EVIDENCE GATE: Your post-edit test invocation ran 0 tests after editing ${evidence.editedCodeFiles.join(', ')}. ` +
+      `${affectedLine} Run focused existing tests or an in-memory reproduction against the exact original request before finishing. Preserve protected test files.`
+    ).trim();
+  }
+  return (
+    `HOST DIRECT EVIDENCE GATE: Code files (${evidence.editedCodeFiles.join(', ')}) were modified with no test execution recorded after the final edit. ` +
+    `${affectedLine} Run the most relevant existing test(s) and verify the exact behavior requested in the original issue (preserve protected test files) before finishing.`
+  ).trim();
+}

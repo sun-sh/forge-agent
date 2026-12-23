@@ -86,6 +86,13 @@ import {
 import { executionTimeline } from '../task/timeline.js';
 import { publicTask } from '../task/result.js';
 import { reviewCommandEvidence } from '../task/review-evidence.js';
+import {
+  directEvidenceFollowupPrompt,
+  evaluateDirectEvidence,
+  shouldNudgeDirectEvidence,
+} from '../task/direct-evidence.js';
+import { InspectReadGuard } from '../task/inspect-guard.js';
+import { discoverAffectedTests } from '../verification/test-discovery.js';
 import { finalizeExecution, pendingExecutionState } from '../task/lifecycle.js';
 import { TaskRegistry, type TaskRecord } from '../task/registry.js';
 import { captureGit, captureReviewPatch, compareGit, readGitDiff } from '../task/git.js';
@@ -209,6 +216,8 @@ interface SessionState {
   subagents?: ForgeSubagents;
   reviewBudget?: ReviewBudgetProfile;
   progress?: TaskProgress;
+  inspectGuard?: InspectReadGuard;
+  directEvidenceNudged?: boolean;
 }
 const MAX_DIRECTORY_ENTRIES = 500;
 const MAX_SESSION_EVENTS = 500;
@@ -904,6 +913,7 @@ export async function startWebConsole(
   async function attachAgent(session: SessionState, model: any, selectedThinking?: string) {
     session.mcpRuntime = new McpRuntimeView();
     session.progress = new TaskProgress((snapshot) => session.controller.recordProgress(snapshot));
+    session.inspectGuard = new InspectReadGuard();
     session.outputGuard = createModelOutputGuard({
       executionId: () => session.controller.state?.id,
       active: () => session.running,
@@ -936,6 +946,82 @@ export async function startWebConsole(
         },
         { name: 'forge-subagents', factory: session.subagents!.extension },
         { name: 'forge-output-guard', factory: session.outputGuard.extension },
+        {
+          name: 'forge-direct-evidence',
+          factory: (pi) => {
+            const shellTools = () =>
+              new Set(
+                pi
+                  .getAllTools()
+                  .filter(
+                    (tool) =>
+                      tool.sourceInfo.source === 'builtin' &&
+                      (tool.name === 'bash' || tool.name === 'powershell'),
+                  )
+                  .map((tool) => tool.name),
+              );
+            pi.on('before_agent_start', (event) => {
+              if (
+                !session.controller.active &&
+                session.mode === 'agent' &&
+                session.workflow === 'direct'
+              ) {
+                event.systemPromptOptions.sections['forge_direct_discipline'] =
+                  'ENGINEERING DISCIPLINE: When fixing a bug or regression in a Git repository, inspect recent file history (e.g. `git log -n 5 -p <file>`) if prior-version behavior is mentioned; after your final code edit, run focused existing tests (preserving protected test files) and double-check exact error messages, warnings, and edge cases against the original request before finishing.';
+              } else {
+                delete event.systemPromptOptions.sections['forge_direct_discipline'];
+              }
+            });
+            pi.on('agent_before_settle', async (event) => {
+              if (
+                event.outcome !== 'completed' ||
+                event.continue ||
+                session.controller.active ||
+                !session.running ||
+                session.mode !== 'agent' ||
+                session.directEvidenceNudged ||
+                !trustView(trustStore, session.settingsManager, session.project).trusted
+              )
+                return;
+              const direct = session.controller.state;
+              if (
+                !direct ||
+                direct.workflow !== 'direct' ||
+                ['answer', 'explore', 'verify'].includes(direct.kind ?? '')
+              )
+                return;
+              const builtins = shellTools();
+              const entries = session.manager.getBranch();
+              const extraPaths = (direct.artifacts ?? []).map((item) => item.path);
+              const initial = evaluateDirectEvidence(entries, direct.id, builtins, [], extraPaths);
+              if (!initial.editedCodeFiles.length) return;
+              const affected = await discoverAffectedTests(
+                session.project,
+                initial.editedCodeFiles,
+              );
+              const evidence = evaluateDirectEvidence(
+                entries,
+                direct.id,
+                builtins,
+                affected,
+                initial.editedCodeFiles,
+              );
+              if (!shouldNudgeDirectEvidence(evidence)) return;
+              session.directEvidenceNudged = true;
+              return {
+                continue: true,
+                entries: [
+                  {
+                    type: 'custom_message',
+                    customType: 'pforge.direct_evidence_gate',
+                    display: false,
+                    content: directEvidenceFollowupPrompt(evidence),
+                  },
+                ],
+              };
+            });
+          },
+        },
         { name: 'pforge-verification', factory: session.verification.extension },
         {
           name: 'forge-behavior-execution',
@@ -959,11 +1045,25 @@ export async function startWebConsole(
               if (!session.running) return;
               const notice = session.progress!.observe(event, session.controller.state?.phase);
               if (session.progress!.snapshot().status === 'stalled') ctx.abort();
-              if (notice)
+              const inspectUpdate =
+                session.controller.active &&
+                session.controller.state?.phase === 'inspect' &&
+                session.inspectGuard
+                  ? session.inspectGuard.afterToolResult(
+                      event.toolName,
+                      event.input,
+                      event.content as ReadonlyArray<{ type: string; text?: string }>,
+                      session.controller.state.id,
+                    )
+                  : {};
+              const combinedNotice = [notice, inspectUpdate.notice].filter(Boolean).join('\n');
+              if (inspectUpdate.content || combinedNotice)
                 return {
                   content: [
-                    ...event.content,
-                    { type: 'text' as const, text: '\n[Forge progress notice] ' + notice },
+                    ...((inspectUpdate.content as typeof event.content) ?? event.content),
+                    ...(combinedNotice
+                      ? [{ type: 'text' as const, text: '\n[Forge progress notice] ' + combinedNotice }]
+                      : []),
                   ],
                 };
             });
@@ -985,10 +1085,22 @@ export async function startWebConsole(
               if (!budget || budget.recordModelTurn()) return;
               ctx.abort();
             });
-            pi.on('tool_call', (_event, ctx) => {
+            pi.on('tool_call', (event, ctx) => {
               const progress = session.progress?.snapshot();
               if (progress?.status === 'stalled')
                 return { block: true, terminate: true, reason: progress.reason! };
+              if (
+                session.controller.active &&
+                session.controller.state?.phase === 'inspect' &&
+                session.inspectGuard
+              ) {
+                const blocked = session.inspectGuard.beforeToolCall(
+                  event.toolName,
+                  event.input,
+                  session.controller.state.id,
+                );
+                if (blocked) return blocked;
+              }
               const budget = session.budget;
               if (!budget || budget.recordToolCall()) return;
               return {
@@ -1457,6 +1569,39 @@ export async function startWebConsole(
           : 'unconfirmed';
     task.budget = budget.snapshot();
     task.progress = session.progress?.snapshot();
+    if (
+      session.mode === 'agent' &&
+      task.workflow === 'direct' &&
+      !['answer', 'explore', 'verify'].includes(task.kind ?? '') &&
+      session.session
+    ) {
+      const shellTools = new Set(
+        session.session
+          .getAllTools()
+          .filter(
+            (tool) =>
+              tool.sourceInfo.source === 'builtin' &&
+              (tool.name === 'bash' || tool.name === 'powershell'),
+          )
+          .map((tool) => tool.name),
+      );
+      const extraPaths = [
+        ...(task.artifacts ?? []).map((item) => item.path),
+        ...(task.changes?.files.filter((file) => file.observed).map((file) => file.path) ?? []),
+      ];
+      const entries = session.manager.getBranch();
+      const initial = evaluateDirectEvidence(entries, task.id, shellTools, [], extraPaths);
+      const affected = initial.editedCodeFiles.length
+        ? await discoverAffectedTests(session.project, initial.editedCodeFiles)
+        : [];
+      task.directEvidence = evaluateDirectEvidence(
+        entries,
+        task.id,
+        shellTools,
+        affected,
+        initial.editedCodeFiles,
+      );
+    }
   }
 
   async function launchPrompt(
@@ -1601,6 +1746,8 @@ export async function startWebConsole(
       if (directTask) session.controller.recordBudget(runBudget.snapshot());
       session.subagents?.beginPrompt();
       session.progress?.begin(workflow !== 'planned');
+      session.inspectGuard?.reset();
+      session.directEvidenceNudged = false;
       const work = async () => {
         if (workflow !== 'planned') {
           runBudget.start();

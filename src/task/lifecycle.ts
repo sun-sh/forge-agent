@@ -58,6 +58,14 @@ export function executionResult(
       }
     }
     if (task.verification) task = withTaskEvidence(task, task.verification);
+    if (
+      task.status === 'completed' &&
+      task.workflow === 'direct' &&
+      task.directEvidence?.status === 'failed_after_edit'
+    ) {
+      task.status = 'needs_attention';
+      task.error = '修改代码后的最近一次测试命令未通过，请修复并重新验证后再完成。';
+    }
     if (task.status === 'completed' && options.pendingProposals) {
       task.status = 'needs_attention';
       task.error = '还有子任务变更提案待处理。请审阅应用或放弃后，重新验证主项目。';

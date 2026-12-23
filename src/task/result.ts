@@ -88,6 +88,16 @@ export const taskResultSchema = z
     ]),
     behaviorChecks: z.enum(['not_run', 'running', 'passed', 'failed', 'unconfirmed']).optional(),
     behaviorCalibration: behaviorCalibrationSchema.optional(),
+    directTestEvidence: z
+      .enum([
+        'no_code_edits',
+        'passed_after_edit',
+        'failed_after_edit',
+        'zero_tests_after_edit',
+        'missing_after_edit',
+        'untested_no_affected',
+      ])
+      .optional(),
     reviewStop: reviewStopSchema.optional(),
   })
   .strict();
@@ -178,6 +188,7 @@ export function taskResult(task: TaskState) {
       !behaviorPassed ||
       checks === 'failed' ||
       checks === 'unconfirmed' ||
+      (task.workflow === 'direct' && task.directEvidence?.status === 'failed_after_edit') ||
       Boolean(stop) ||
       modelReview === 'changes_requested' ||
       (task.workflow === 'planned' &&
@@ -227,6 +238,7 @@ export function taskResult(task: TaskState) {
                 : task.behavior.status,
         }
       : {}),
+    ...(task.directEvidence ? { directTestEvidence: task.directEvidence.status } : {}),
     ...(stop && !reviewed ? { reviewStop: stop } : {}),
   });
 }
