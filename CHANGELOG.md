@@ -2,9 +2,12 @@
 
 ## Unreleased
 
-- Add a compact bilingual architecture diagram to the README, showing Web/CLI entry points and the Forge host versus Pi runtime boundary.
-- Keep the main README focused on the current evaluation conclusion and one overview link; explain that dates in retained evaluation archives identify historical experiment snapshots, not current-version rankings.
-- Organize the bilingual README around the project's host-side Agent focus and common reader journeys, map the active source layout, and add a complete documentation/evaluation catalog. Keep historical results and machine-readable artifacts in the archive; clarify that shell-created files are not guaranteed to appear in the observed delivery-artifact list.
+## 0.2.2 — 2026-12-23
+
+- Extract Web HTTP utilities (`src/web/http.ts`) and model catalog/trust helpers (`src/web/model-catalog.ts`) out of `src/web/server.ts`, with unit tests in `tests/web-http.test.ts`.
+- Add `node --check` verification for all `src/web/ui/*.js` modules to `scripts/check.mjs` and enable the Chromium Web UI smoke check (`npm run test:web`) on Ubuntu Node 22 in GitHub Actions CI.
+- Tighten `doctor` Node.js minimum version enforcement (`>= 22.19.0`) and polish Web UI drawers, settings tab scrolling, slash menu positioning, `/help` focus, and tasks drawer backdrop overlay.
+- Archive the legacy self-built prototype at Git tag `archive-prototype-v0.1`, format `src/**/*.ts` with Prettier, and streamline bilingual README documentation around the capabilities matrix and SWE-bench ablation results.
 
 ## 0.2.1 — 2026-11-16
 

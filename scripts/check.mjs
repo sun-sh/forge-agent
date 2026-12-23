@@ -1,14 +1,20 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const node = process.execPath;
 const tsc = join(process.cwd(), "node_modules", "typescript", "bin", "tsc");
 const vitest = join(process.cwd(), "node_modules", "vitest", "vitest.mjs");
+const uiDir = join(process.cwd(), "src", "web", "ui");
+const uiScripts = readdirSync(uiDir)
+  .filter((name) => name.endsWith(".js"))
+  .sort()
+  .map((name) => [`ui:${name}`, [node, "--check", join(uiDir, name)]]);
 const checks = [
   ["typecheck", [node, tsc, "-p", "tsconfig.json", "--noEmit"]],
   ["build", [node, join(process.cwd(), "scripts", "build.mjs")]],
+  ...uiScripts,
   ["tests", [node, vitest, "run", "--reporter=dot"]],
   ["version", [node, join(process.cwd(), "dist", "pi-cli.js"), "--version"]],
   ["help", [node, join(process.cwd(), "dist", "pi-cli.js"), "--help"]]

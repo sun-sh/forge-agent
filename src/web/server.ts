@@ -7,7 +7,6 @@ import { fileURLToPath } from 'node:url';
 import {
   createAgentSession,
   DefaultResourceLoader,
-  hasTrustRequiringProjectResources,
   ModelRuntime,
   ProjectTrustStore,
   SessionManager,
@@ -16,13 +15,33 @@ import {
   type AgentSession,
   type ExtensionUIContext,
 } from '@earendil-works/pi-coding-agent';
-import {
-  clampThinkingLevel,
-  getSupportedThinkingLevels,
-  type ImageContent,
-  type ModelThinkingLevel,
-} from '@earendil-works/pi-ai';
+import { type ImageContent, type ModelThinkingLevel } from '@earendil-works/pi-ai';
 import { MODEL_THINKING_LEVELS } from '@earendil-works/pi-ai/providers/model-schema';
+import {
+  artifactFromTool,
+  ASSETS,
+  asset,
+  attachment,
+  body,
+  HttpError,
+  isWithin,
+  json,
+  requireDirectory,
+  sse,
+  type SessionEventRecord,
+  vendorAssets,
+} from './http.js';
+import {
+  authView,
+  modelAvailability,
+  modelCatalog,
+  modelKey,
+  preferredThinkingLevel,
+  serializeModel,
+  settingsCatalog,
+  thinkingLevels,
+  trustView,
+} from './model-catalog.js';
 import {
   createPforgeVerification,
   isVerificationUnconfigured,
@@ -146,11 +165,6 @@ interface UiRequest {
   event: Record<string, unknown>;
   cleanup(): void;
 }
-interface SessionEventRecord {
-  id: number;
-  event: unknown;
-  bytes: number;
-}
 interface SessionState {
   id: string;
   session?: AgentSession;
@@ -194,272 +208,10 @@ interface SessionState {
   reviewBudget?: ReviewBudgetProfile;
   progress?: TaskProgress;
 }
-const MAX_BODY = 10_000_000;
 const MAX_DIRECTORY_ENTRIES = 500;
 const MAX_SESSION_EVENTS = 500;
 const MAX_EVENT_BYTES = 2_000_000;
 const MAX_LIVE_SESSIONS = 12;
-function artifactFromTool(project: string, record: any): TaskArtifact | undefined {
-  if (!record || !['write', 'edit'].includes(record.toolName)) return undefined;
-  const candidate = record.args?.path;
-  if (typeof candidate !== 'string' || !candidate.trim() || candidate.includes('\0'))
-    return undefined;
-  const root = resolve(project),
-    target = resolve(root, candidate),
-    rest = relative(root, target).replaceAll('\\', '/');
-  if (!rest || rest === '..' || rest.startsWith('../') || isAbsolute(rest)) return undefined;
-  if (
-    rest
-      .split('/')
-      .some((part) =>
-        ['.git', '.pforge', '.forge-agent', '.forge-agent-runtime', 'node_modules'].includes(
-          part.toLowerCase(),
-        ),
-      )
-  )
-    return undefined;
-  if (
-    /(^|\/)(?:\.env(?:\.[^/]+)?|\.npmrc|\.netrc|auth\.json|credentials?\.json|secrets?\.json|id_(?:rsa|ed25519)|[^/]+\.(?:pem|key|p12|pfx))$/i.test(
-      rest,
-    )
-  )
-    return undefined;
-  return { path: rest, operation: record.toolName === 'write' ? 'write' : 'edit' };
-}
-class HttpError extends Error {
-  constructor(
-    public readonly status: number,
-    message: string,
-  ) {
-    super(message);
-    this.name = 'HttpError';
-  }
-}
-function json(res: ServerResponse, status: number, value: unknown) {
-  res.writeHead(status, {
-    'content-type': 'application/json; charset=utf-8',
-    'cache-control': 'no-store',
-  });
-  res.end(JSON.stringify(value));
-}
-function attachment(
-  res: ServerResponse,
-  status: number,
-  value: { body: string; contentType: string; filename: string },
-) {
-  const encoded = encodeURIComponent(value.filename);
-  res.writeHead(status, {
-    'content-type': value.contentType,
-    'content-disposition': `attachment; filename="${value.filename.replace(/["\\\r\n]/g, '_')}"; filename*=UTF-8''${encoded}`,
-    'cache-control': 'no-store',
-  });
-  res.end(value.body);
-}
-async function body(req: IncomingMessage): Promise<any> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of req) {
-    const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-    size += b.length;
-    if (size > MAX_BODY) throw new HttpError(413, 'Request body too large');
-    chunks.push(b);
-  }
-  if (!chunks.length) return {};
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-  } catch {
-    throw new HttpError(400, 'Request body must be valid JSON');
-  }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
-    throw new HttpError(400, 'Request body must be a JSON object');
-  return parsed;
-}
-const ASSETS = [
-  'index.html',
-  'app.js',
-  'style.css',
-  'render.js',
-  'stream.js',
-  'providers.js',
-  'mcp.js',
-  'skills.js',
-  'commands.js',
-  'lifecycle.js',
-  'vendor/marked.js',
-  'vendor/purify.js',
-];
-function asset(root: string, pathname: string) {
-  const file = pathname === '/' ? 'index.html' : pathname.slice(1);
-  if (!ASSETS.includes(file)) throw new HttpError(404, 'Invalid asset path');
-  return join(root, file);
-}
-const vendorAssets = new Map([
-  ['/vendor/marked.js', fileURLToPath(import.meta.resolve('marked'))],
-  ['/vendor/purify.js', fileURLToPath(import.meta.resolve('dompurify'))],
-]);
-function sse(res: ServerResponse, record: SessionEventRecord) {
-  if (res.writableLength > 8_000_000) {
-    res.destroy();
-    return;
-  }
-  if (!res.destroyed && !res.writableEnded)
-    res.write('id: ' + record.id + '\ndata: ' + JSON.stringify(record.event) + '\n\n');
-}
-function isWithin(child: string, parent: string) {
-  const rest = relative(resolve(parent), resolve(child));
-  return rest === '' || (rest !== '..' && !rest.startsWith('..' + sep) && !isAbsolute(rest));
-}
-async function requireDirectory(path: string) {
-  const target = resolve(path);
-  let info;
-  try {
-    info = await stat(target);
-  } catch {
-    throw new HttpError(400, 'Project path does not exist');
-  }
-  if (!info.isDirectory()) throw new HttpError(400, 'Project path is not a directory');
-  // Keep one filesystem spelling at every Web boundary. On Windows the same
-  // directory can arrive through a short 8.3 path, a long path, or a
-  // junction. Pi's trust/settings/session stores use the path as an identity,
-  // so passing aliases through here would silently split one project into
-  // multiple runtimes.
-  try {
-    return await realpath(target);
-  } catch {
-    throw new HttpError(400, 'Project path cannot be resolved');
-  }
-}
-function modelKey(model: any) {
-  return model.provider + '/' + model.id;
-}
-function thinkingLevels(model: any): ModelThinkingLevel[] {
-  return getSupportedThinkingLevels(model) as ModelThinkingLevel[];
-}
-function preferredThinkingLevel(model: any, requested: unknown): ModelThinkingLevel {
-  return clampThinkingLevel(
-    model,
-    typeof requested === 'string' ? (requested as ModelThinkingLevel) : 'off',
-  ) as ModelThinkingLevel;
-}
-function safeThinkingLevelMap(model: any) {
-  if (!model?.thinkingLevelMap || typeof model.thinkingLevelMap !== 'object') return undefined;
-  const result: Record<string, string | null> = {};
-  for (const level of MODEL_THINKING_LEVELS) {
-    const value = model.thinkingLevelMap[level];
-    if (value === null || typeof value === 'string') result[level] = value;
-  }
-  return Object.keys(result).length ? result : undefined;
-}
-function serializeModel(model: any, provider: any, available: Set<string>) {
-  const cost =
-    model.cost && typeof model.cost === 'object'
-      ? {
-          input: typeof model.cost.input === 'number' ? model.cost.input : 0,
-          output: typeof model.cost.output === 'number' ? model.cost.output : 0,
-          cacheRead: typeof model.cost.cacheRead === 'number' ? model.cost.cacheRead : 0,
-          cacheWrite: typeof model.cost.cacheWrite === 'number' ? model.cost.cacheWrite : 0,
-        }
-      : undefined;
-  return {
-    key: modelKey(model),
-    provider: model.provider,
-    providerName: provider?.name ?? model.provider,
-    providerBaseUrl: provider?.baseUrl,
-    id: model.id,
-    name: model.name || model.id,
-    api: model.api,
-    input: Array.isArray(model.input) ? [...model.input] : ['text'],
-    reasoning: Boolean(model.reasoning),
-    thinkingLevels: thinkingLevels(model),
-    thinkingLevelMap: safeThinkingLevelMap(model),
-    contextWindow: model.contextWindow,
-    maxTokens: model.maxTokens,
-    promptCache: Boolean(model.promptCache),
-    cost,
-    available: available.has(modelKey(model)),
-  };
-}
-function authView(runtime: ModelRuntime, providerId: string) {
-  try {
-    const auth = runtime.getProviderAuthStatus(providerId);
-    return { configured: Boolean(auth.configured), source: auth.source, label: auth.label };
-  } catch {
-    return { configured: false };
-  }
-}
-async function modelAvailability(runtime: ModelRuntime, configuration: CustomProviders) {
-  const [availableModels, credentials, declaredProviders] = await Promise.all([
-    runtime.getAvailable(),
-    runtime.listCredentials(),
-    configuration.configuredProviderIds(),
-  ]);
-  // Pi can discover credentials inherited from the launching application. The
-  // Web client only offers providers the user saved or explicitly configured.
-  // A models.json entry may still intentionally resolve its key from the environment.
-  const configuredProviders = new Set([
-    ...declaredProviders,
-    ...credentials.map((item) => item.providerId),
-    ...runtime.getRegisteredProviderIds(),
-  ]);
-  return {
-    availableModels: availableModels.filter((model) => configuredProviders.has(model.provider)),
-    credentials,
-    configuredProviders,
-  };
-}
-async function modelCatalog(runtime: ModelRuntime, configuration: CustomProviders) {
-  const { availableModels, credentials, configuredProviders } = await modelAvailability(
-    runtime,
-    configuration,
-  );
-  const available = new Set(availableModels.map(modelKey));
-  const credentialProviders = new Set(credentials.map((item) => item.providerId));
-  const providers = runtime
-    .getProviders()
-    .map((provider: any) => {
-      const auth = authView(runtime, provider.id);
-      const models = runtime
-        .getModels(provider.id)
-        .map((model: any) => serializeModel(model, provider, available));
-      return {
-        id: provider.id,
-        name: provider.name || provider.id,
-        baseUrl: provider.baseUrl,
-        auth: {
-          ...auth,
-          configured: configuredProviders.has(provider.id) && auth.configured,
-          hasCredential: credentialProviders.has(provider.id),
-        },
-        models,
-        availableModelCount: models.filter((model: any) => model.available).length,
-      };
-    })
-    .filter(
-      (provider) =>
-        provider.models.length > 0 || provider.auth.configured || provider.auth.hasCredential,
-    );
-  return { providers, models: providers.flatMap((provider) => provider.models) };
-}
-function settingsCatalog(catalog: Awaited<ReturnType<typeof modelCatalog>>) {
-  return {
-    providers: catalog.providers.map(({ models, ...provider }) => ({
-      ...provider,
-      modelCount: models.length,
-    })),
-    models: catalog.models.filter((model) => model.available),
-    allModelCount: catalog.models.length,
-    unavailableModelCount: catalog.models.filter((model) => !model.available).length,
-  };
-}
-function trustView(store: ProjectTrustStore, settings: SettingsManager, project: string) {
-  const decision = store.get(project);
-  const defaultTrust = settings.getDefaultProjectTrust();
-  const requiresTrust = hasTrustRequiringProjectResources(project);
-  const trusted =
-    decision ?? (defaultTrust === 'always' || (defaultTrust !== 'never' && !requiresTrust));
-  return { trusted, decision, requiresTrust, defaultTrust };
-}
 export async function startWebConsole(
   options: WebConsoleOptions,
 ): Promise<{ url: string; token: string; close(): Promise<void> }> {

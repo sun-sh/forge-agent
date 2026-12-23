@@ -144,6 +144,6 @@ npm run pack:check
 npm run eval:smoke -- --workflow ablation
 ```
 
-[GitHub v0.2.1](https://github.com/sun-sh/forge-agent/releases/tag/v0.2.1) provides an installable tarball and SHA-256. Download and verify it, run `npm install -g ./forge-agent-0.2.1.tgz`, then `forge-agent web`. npm registry publication and desktop installers are not released; see [operations](docs/operations.md). Sanitized reproduction cases and [contributions](CONTRIBUTING.md) are welcome.
+[GitHub v0.2.2](https://github.com/sun-sh/forge-agent/releases/tag/v0.2.2) provides an installable tarball and SHA-256. Download and verify it, run `npm install -g ./forge-agent-0.2.2.tgz`, then `forge-agent web`. npm registry publication and desktop installers are not released; see [operations](docs/operations.md). Sanitized reproduction cases and [contributions](CONTRIBUTING.md) are welcome.
 
 [MIT License](LICENSE). Thanks to [Pi](https://github.com/earendil-works/pi) and the project's open-source dependencies.
