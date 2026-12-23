@@ -68,6 +68,13 @@ export const taskResultSchema = z
     ]),
     execution: z.enum(['running', 'blocked', 'finished']),
     acceptance: z.enum(['unverified', 'not_applicable']),
+    deliveryState: z.enum([
+      'in_progress',
+      'blocked',
+      'ready_for_user_acceptance',
+      'unconfigured_unverified',
+      'not_applicable',
+    ]),
     resolutionClaimed: z.literal(false),
     checks: z.enum(['passed', 'not_configured', 'not_run', 'running', 'failed', 'unconfirmed']),
     modelReview: z.enum([
@@ -177,6 +184,15 @@ export function taskResult(task: TaskState) {
         task.kind === 'change' &&
         checks !== 'not_configured' &&
         (checks !== 'passed' || (task.reviewRequired !== false && !reviewed))));
+  const deliveryState = running
+    ? ('in_progress' as const)
+    : blocked
+      ? ('blocked' as const)
+      : readOnly
+        ? ('not_applicable' as const)
+        : checks === 'not_configured'
+          ? ('unconfigured_unverified' as const)
+          : ('ready_for_user_acceptance' as const);
   return taskResultSchema.parse({
     version: 1,
     status: running
@@ -194,6 +210,7 @@ export function taskResult(task: TaskState) {
         ? ('blocked' as const)
         : ('finished' as const),
     acceptance: readOnly ? ('not_applicable' as const) : ('unverified' as const),
+    deliveryState,
     resolutionClaimed: false as const,
     checks,
     modelReview,

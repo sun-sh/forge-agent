@@ -31,6 +31,8 @@ import {
   type SessionEventRecord,
   vendorAssets,
 } from './http.js';
+import { handleGatewayAuth } from './routes-auth.js';
+import { handleWorkspaceRoute } from './routes-workspace.js';
 import {
   authView,
   modelAvailability,
@@ -2097,84 +2099,42 @@ export async function startWebConsole(
         allowedHosts.add('localhost:' + listenPort);
         allowedHosts.add('[::1]:' + listenPort);
       }
-      if (!request.headers.host || !allowedHosts.has(request.headers.host.toLowerCase())) {
-        json(response, 421, { error: 'Unexpected local Web host' });
-        return;
-      }
       const url = new URL(request.url ?? '/', 'http://' + host + ':' + port);
-      const origin = 'http://' + request.headers.host.toLowerCase();
-      const cookieName = 'pforge_session_' + listenPort;
-      const supplied = request.headers['x-pforge-token'] ?? url.searchParams.get('token');
-      const authenticated =
-        matchesToken(token, supplied) ||
-        matchesToken(token, readCookie(request.headers.cookie, cookieName));
-      if (url.pathname === '/' || ASSETS.includes(url.pathname.slice(1))) {
-        const file = vendorAssets.get(url.pathname) ?? asset(assetRoot, url.pathname);
-        const content = await readFile(file);
-        const type =
-          extname(file) === '.html'
-            ? 'text/html; charset=utf-8'
-            : extname(file) === '.css'
-              ? 'text/css; charset=utf-8'
-              : 'text/javascript; charset=utf-8';
-        if (url.pathname === '/' && authenticated)
-          response.setHeader(
-            'set-cookie',
-            cookieName + '=' + token + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000',
-          );
-        response.writeHead(200, { 'content-type': type, 'cache-control': 'no-store' });
-        response.end(content);
-        return;
-      }
-      if (url.pathname === '/api/health') {
-        json(response, 200, {
-          ok: true,
-          version: VERSION,
-          ...(options.serviceInstance ? { instance: options.serviceInstance } : {}),
-        });
-        return;
-      }
       if (
-        (request.headers.origin && request.headers.origin !== origin) ||
-        request.headers['sec-fetch-site'] === 'cross-site'
-      ) {
-        json(response, 403, { error: 'Cross-origin local Web requests are not allowed' });
+        await handleGatewayAuth({
+          request,
+          response,
+          url,
+          host,
+          port,
+          listenPort,
+          allowedHosts,
+          assetRoot,
+          token,
+          serviceInstance: options.serviceInstance,
+          onServiceStop: options.onServiceStop,
+        })
+      )
         return;
-      }
-      if (url.pathname === '/api/auth' && request.method === 'POST') {
-        if (!matchesToken(token, supplied)) {
-          json(response, 401, {
-            error: 'Local Web authorization required',
-            code: 'LOCAL_AUTH_REQUIRED',
-          });
-          return;
-        }
-        response.setHeader(
-          'set-cookie',
-          cookieName + '=' + token + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000',
-        );
-        json(response, 200, { ok: true });
+      if (
+        await handleWorkspaceRoute(request, response, url, {
+          root,
+          home,
+          sessionRoot,
+          managedRoot: webProjects.managedRoot,
+          trustStore,
+          settingsManager,
+          modelRuntime,
+          customProviders,
+          executions,
+          mcpProject,
+          listProjectFiles,
+          readProjectFile,
+          refreshProjectEvidence,
+          mutateModels,
+        })
+      )
         return;
-      }
-      if (!authenticated) {
-        json(response, 401, {
-          error: 'Local Web authorization required',
-          code: 'LOCAL_AUTH_REQUIRED',
-        });
-        return;
-      }
-      if (url.pathname === '/api/service/stop' && request.method === 'POST') {
-        const input = await body(request);
-        if (
-          !options.serviceInstance ||
-          input.instance !== options.serviceInstance ||
-          !options.onServiceStop
-        )
-          throw new HttpError(409, '当前服务不是此后台实例');
-        json(response, 202, { accepted: true });
-        setImmediate(() => options.onServiceStop!());
-        return;
-      }
       if (url.pathname === '/api/jobs' && request.method === 'GET') {
         const project = url.searchParams.get('project');
         json(response, 200, queue.snapshot(project ? await requireDirectory(project) : undefined));
@@ -2311,68 +2271,6 @@ export async function startWebConsole(
           sessionId: session.id,
           task: session.controller.state,
         });
-        return;
-      }
-      if (url.pathname === '/api/files' && request.method === 'GET') {
-        const { project } = await mcpProject(url.searchParams.get('project'));
-        if (!trustView(trustStore, settingsManager, project).trusted)
-          throw new HttpError(403, '请先信任项目后引用项目文件');
-        json(response, 200, {
-          project,
-          files: await listProjectFiles(project, url.searchParams.get('q') ?? ''),
-        });
-        return;
-      }
-      if (url.pathname === '/api/files/content' && request.method === 'GET') {
-        const { project } = await mcpProject(url.searchParams.get('project'));
-        if (!trustView(trustStore, settingsManager, project).trusted)
-          throw new HttpError(403, '请先信任项目后查看项目文件');
-        const path = url.searchParams.get('path');
-        if (!path) throw new HttpError(400, 'path is required');
-        const file = await readProjectFile(project, path);
-        if (!file) throw new HttpError(404, '文件不存在、过大、包含二进制内容或不允许预览');
-        json(response, 200, file);
-        return;
-      }
-      if (url.pathname === '/api/terminal' && request.method === 'POST') {
-        const input = await body(request);
-        const { project } = await mcpProject(input.project);
-        if (!trustView(trustStore, settingsManager, project).trusted)
-          throw new HttpError(403, '请先信任项目后使用终端');
-        if (
-          typeof input.command !== 'string' ||
-          !input.command.trim() ||
-          input.command.length > 10000
-        )
-          throw new HttpError(400, 'command must be 1–10000 characters');
-        const lease = await executions.acquire(project, 'terminal');
-        const timeoutMs =
-          typeof input.timeoutMs === 'number' && Number.isInteger(input.timeoutMs)
-            ? Math.min(120000, Math.max(1000, input.timeoutMs))
-            : 30000;
-        const outputDir = join(home, 'terminal');
-        let result;
-        try {
-          result = await executeCommand({
-            command: input.command,
-            cwd: project,
-            timeoutMs,
-            maxOutputBytes: 256000,
-            signal: lease.signal,
-            outputDir,
-            outputId: randomBytes(12).toString('hex'),
-          });
-        } catch (error) {
-          if (error instanceof CommandExecutionError) result = error.result;
-          else throw error;
-        } finally {
-          try {
-            await refreshProjectEvidence(project, '项目终端已执行命令，旧验证和审阅需要重新确认。');
-          } finally {
-            lease.release();
-          }
-        }
-        json(response, 200, { ok: result.exitCode === 0 && !result.failure, result });
         return;
       }
       if (url.pathname === '/api/skills' && request.method === 'GET') {
@@ -2841,29 +2739,6 @@ export async function startWebConsole(
         json(response, 200, await customProviders.test(await body(request)));
         return;
       }
-      if (url.pathname === '/api/config' && request.method === 'GET') {
-        const requestedProject = url.searchParams.get('project');
-        const project = await requireDirectory(requestedProject ?? root);
-        // Project verification configuration is intentionally read on every
-        // request. Existing sessions take their own snapshot at the next idle
-        // run; the diagnostics page should never lag behind the file on disk.
-        const loaded = loadConfig(project);
-        // Use the caller's absolute spelling for display compatibility while
-        // loading and comparing configuration through the canonical path.
-        const displayProject = requestedProject ? resolve(requestedProject) : root;
-        json(response, 200, {
-          cwd: displayProject,
-          verify: loaded.config.verify,
-          verifyRetries: loaded.config.verifyRetries,
-          protect: loaded.config.protect,
-          configSources: loaded.sources,
-          configWarnings: loaded.warnings,
-          piVersion: VERSION,
-          managedProjectsRoot: webProjects.managedRoot,
-          sessionRoot,
-        });
-        return;
-      }
       if (url.pathname === '/api/settings/compaction' && request.method === 'POST') {
         const input = await body(request);
         if (typeof input.enabled !== 'boolean') throw new HttpError(400, 'enabled must be boolean');
@@ -2993,75 +2868,6 @@ export async function startWebConsole(
         });
         return;
       }
-      if (url.pathname === '/api/models' && request.method === 'GET') {
-        json(response, 200, await modelCatalog(modelRuntime, customProviders));
-        return;
-      }
-      if (url.pathname === '/api/models/refresh' && request.method === 'POST') {
-        const result = await mutateModels(async () => {
-          const { configuredProviders } = await modelAvailability(modelRuntime, customProviders);
-          return modelRuntime.refresh({
-            providers: [...configuredProviders],
-            allowNetwork: true,
-            force: true,
-            signal: AbortSignal.timeout(20_000),
-          });
-        });
-        json(response, 200, {
-          ...settingsCatalog(await modelCatalog(modelRuntime, customProviders)),
-          errors: [...result.errors].map(([provider, error]) => ({
-            provider,
-            error: error.message,
-          })),
-        });
-        return;
-      }
-      if (url.pathname === '/api/credentials' && request.method === 'GET') {
-        const credentials = await modelRuntime.listCredentials();
-        const catalog = await modelCatalog(modelRuntime, customProviders);
-        json(response, 200, {
-          credentials: credentials.map((item) => ({ provider: item.providerId, type: item.type })),
-          ...settingsCatalog(catalog),
-        });
-        return;
-      }
-      if (url.pathname === '/api/credentials' && request.method === 'POST') {
-        const input = await body(request);
-        if (
-          typeof input.provider !== 'string' ||
-          typeof input.apiKey !== 'string' ||
-          !input.apiKey.trim()
-        ) {
-          json(response, 400, { error: 'provider and apiKey are required' });
-          return;
-        }
-        if (!modelRuntime.getProvider(input.provider)) {
-          json(response, 400, { error: 'unknown provider: ' + input.provider });
-          return;
-        }
-        await mutateModels(() =>
-          modelRuntime.login(input.provider, 'api_key', {
-            prompt: async () => input.apiKey.trim(),
-            notify: () => {},
-          }),
-        );
-        json(response, 200, settingsCatalog(await modelCatalog(modelRuntime, customProviders)));
-        return;
-      }
-      if (url.pathname === '/api/credentials' && request.method === 'DELETE') {
-        const provider = url.searchParams.get('provider');
-        if (!provider) {
-          json(response, 400, { error: 'provider is required' });
-          return;
-        }
-        if (!modelRuntime.getProvider(provider)) {
-          json(response, 400, { error: 'unknown provider: ' + provider });
-          return;
-        }
-        await mutateModels(() => modelRuntime.logout(provider));
-        json(response, 200, settingsCatalog(await modelCatalog(modelRuntime, customProviders)));
-        return;
-      }
       if (url.pathname === '/api/projects' && request.method === 'GET') {
         const items = await webProjects.list();
         json(response, 200, {
@@ -3164,26 +2970,6 @@ export async function startWebConsole(
         } finally {
           lease.release();
         }
-        return;
-      }
-      if (url.pathname === '/api/directories' && request.method === 'GET') {
-        const target = await requireDirectory(
-          url.searchParams.get('path') ??
-            (existsSync(webProjects.managedRoot) ? webProjects.managedRoot : homedir()),
-        );
-        const parent = dirname(target);
-        const entries = await readdir(target, { withFileTypes: true });
-        const directories = entries
-          .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
-          .slice(0, MAX_DIRECTORY_ENTRIES)
-          .map((entry) => ({ name: entry.name, path: join(target, entry.name) }))
-          .sort((a, b) => a.name.localeCompare(b.name));
-        json(response, 200, {
-          path: target,
-          parent,
-          directories,
-          truncated: entries.length > MAX_DIRECTORY_ENTRIES,
-        });
         return;
       }
       if (url.pathname === '/api/history' && request.method === 'GET') {

@@ -3,7 +3,7 @@ import { respondBehaviorFixture, fixturePhase, seedBehaviorFixture, implementBeh
 // Real Chromium smoke check with an isolated profile, Pi home and local mock model.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, realpath, writeFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -106,13 +106,79 @@ try {
   const origin = new URL(server.url).origin;
   const trusted = await fetch(origin + '/api/projects/trust', { method: 'POST', headers: { 'content-type': 'application/json', 'x-pforge-token': server.token }, body: JSON.stringify({ path: project, trusted: false }) });
   assert.equal(trusted.status, 200);
-  child = spawn(executable, ['--headless=new', ...(process.platform === 'linux' && process.env.CI ? ['--no-sandbox', '--disable-dev-shm-usage'] : []), '--disable-gpu', '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-extensions', '--no-first-run', '--no-default-browser-check', '--remote-debugging-port=0', '--user-data-dir=' + join(temporary, 'browser'), 'about:blank'], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+  const browserProfile = join(temporary, 'browser');
+  await mkdir(browserProfile, { recursive: true });
+  child = spawn(
+    executable,
+    [
+      '--headless=new',
+      ...(process.platform === 'linux' && process.env.CI
+        ? ['--no-sandbox', '--disable-dev-shm-usage', '--disable-software-rasterizer']
+        : []),
+      '--disable-gpu',
+      '--disable-background-networking',
+      '--disable-component-update',
+      '--disable-sync',
+      '--disable-extensions',
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--remote-debugging-port=0',
+      '--user-data-dir=' + browserProfile,
+      'about:blank',
+    ],
+    { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] },
+  );
+  const startupTimeoutMs = process.platform === 'linux' && process.env.CI ? 30000 : 15000;
   const endpoint = await new Promise((ready, reject) => {
     let buffer = '';
-    const timer = setTimeout(() => reject(new Error('Headless browser startup timed out')), 15000);
-    child.once('error', (error) => { clearTimeout(timer); reject(error); });
-    child.stderr.on('data', (chunk) => { buffer += chunk; const match = buffer.match(/DevTools listening on (ws:\/\/[^\s]+)/); if (match) { clearTimeout(timer); ready(match[1]); } });
-    child.once('exit', (code, signal) => { clearTimeout(timer); reject(new Error('Browser exited: ' + code + (signal ? ' (' + signal + ')' : '') + (buffer ? '\n' + buffer.slice(-800) : ''))); });
+    let settled = false;
+    const finish = (fn, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      clearInterval(portPoller);
+      fn(value);
+    };
+    const activePortPath = join(browserProfile, 'DevToolsActivePort');
+    const portPoller = setInterval(() => {
+      try {
+        if (!existsSync(activePortPath)) return;
+        const lines = readFileSync(activePortPath, 'utf8').trim().split(/\r?\n/);
+        if (lines.length >= 2 && /^\d+$/.test(lines[0])) {
+          finish(ready, `ws://127.0.0.1:${lines[0]}${lines[1]}`);
+        }
+      } catch {
+        // File may still be written.
+      }
+    }, 200);
+    const timer = setTimeout(
+      () =>
+        finish(
+          reject,
+          new Error(
+            'Headless browser startup timed out' +
+              (buffer ? '\n' + buffer.slice(-800) : ''),
+          ),
+        ),
+      startupTimeoutMs,
+    );
+    child.once('error', (error) => finish(reject, error));
+    child.stderr.on('data', (chunk) => {
+      buffer += chunk;
+      const match = buffer.match(/DevTools listening on (ws:\/\/[^\s]+)/);
+      if (match) finish(ready, match[1]);
+    });
+    child.once('exit', (code, signal) =>
+      finish(
+        reject,
+        new Error(
+          'Browser exited: ' +
+            code +
+            (signal ? ' (' + signal + ')' : '') +
+            (buffer ? '\n' + buffer.slice(-800) : ''),
+        ),
+      ),
+    );
   });
   const targets = await (await fetch('http://' + new URL(endpoint).host + '/json/list')).json();
   socket = new WebSocket(targets.find((target) => target.type === 'page').webSocketDebuggerUrl);

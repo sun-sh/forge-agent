@@ -99,7 +99,16 @@ describe('execution results without unsupported resolution claims', () => {
     for (const command of ['python -m py_compile app.py', 'pytest tests/test_behavior.py', 'npm test']) {
       const task = implemented('planned'); task.verification!.report!.results[0]!.command = command;
       task.review = { verdict: 'ready', summary: 'Looks good', issues: [], acceptance: [], freshness: 'current', evidenceId: task.verification!.evidenceId };
-      expect(taskResult(task)).toEqual({ version: 1, status: 'implemented_unverified', execution: 'finished', acceptance: 'unverified', resolutionClaimed: false, checks: 'passed', modelReview: 'passed' });
+      expect(taskResult(task)).toEqual({
+        version: 1,
+        status: 'implemented_unverified',
+        execution: 'finished',
+        acceptance: 'unverified',
+        deliveryState: 'ready_for_user_acceptance',
+        resolutionClaimed: false,
+        checks: 'passed',
+        modelReview: 'passed',
+      });
     }
   });
   it('uses not-applicable review semantics for planned-no-review', () => {
@@ -108,7 +117,7 @@ describe('execution results without unsupported resolution claims', () => {
   });
   it('finishes an implementation without configured checks without reopening its execution', () => {
     const task = implemented(); task.verification = { status: 'skipped', attempts: 0, reason: 'No verification commands configured.' };
-    expect(taskResult(task)).toMatchObject({ status: 'implemented_unverified', execution: 'finished', checks: 'not_configured', resolutionClaimed: false });
+    expect(taskResult(task)).toMatchObject({ status: 'implemented_unverified', execution: 'finished', checks: 'not_configured', deliveryState: 'unconfigured_unverified', resolutionClaimed: false });
     expect(task.status).toBe('completed');
   });
   it('keeps failure, finalization, protection and evidence freshness gates visible', () => {
