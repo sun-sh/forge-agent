@@ -106,13 +106,13 @@ try {
   const origin = new URL(server.url).origin;
   const trusted = await fetch(origin + '/api/projects/trust', { method: 'POST', headers: { 'content-type': 'application/json', 'x-pforge-token': server.token }, body: JSON.stringify({ path: project, trusted: false }) });
   assert.equal(trusted.status, 200);
-  child = spawn(executable, ['--headless=new', '--disable-gpu', '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-extensions', '--no-first-run', '--no-default-browser-check', '--remote-debugging-port=0', '--user-data-dir=' + join(temporary, 'browser'), 'about:blank'], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+  child = spawn(executable, ['--headless=new', ...(process.platform === 'linux' && process.env.CI ? ['--no-sandbox', '--disable-dev-shm-usage'] : []), '--disable-gpu', '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-extensions', '--no-first-run', '--no-default-browser-check', '--remote-debugging-port=0', '--user-data-dir=' + join(temporary, 'browser'), 'about:blank'], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
   const endpoint = await new Promise((ready, reject) => {
     let buffer = '';
     const timer = setTimeout(() => reject(new Error('Headless browser startup timed out')), 15000);
     child.once('error', (error) => { clearTimeout(timer); reject(error); });
     child.stderr.on('data', (chunk) => { buffer += chunk; const match = buffer.match(/DevTools listening on (ws:\/\/[^\s]+)/); if (match) { clearTimeout(timer); ready(match[1]); } });
-    child.once('exit', (code) => { clearTimeout(timer); reject(new Error('Browser exited: ' + code)); });
+    child.once('exit', (code, signal) => { clearTimeout(timer); reject(new Error('Browser exited: ' + code + (signal ? ' (' + signal + ')' : '') + (buffer ? '\n' + buffer.slice(-800) : ''))); });
   });
   const targets = await (await fetch('http://' + new URL(endpoint).host + '/json/list')).json();
   socket = new WebSocket(targets.find((target) => target.type === 'page').webSocketDebuggerUrl);
