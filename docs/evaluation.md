@@ -4,6 +4,7 @@
 
 本页汇总工程回归、模拟服务和真实模型评测；三者不能互相替代。公开结果均绑定各自记录的代码、模型、协议与预算，不代表后续版本。
 
+- **最新陌生仓库复测（`1b32733`）**：[2026-12-23 报告](evaluations/swebench-ablation-2026-12-23.md)使用 `gpt-6.2-sol`（`openai-responses` / `medium`）跑 3 个未测过的陌生仓库 × 每组 2 轮（18 次执行）；三组官方通过均为 2/6，Direct / Planned-no-review 误完成 4/6，Planned 为 0/6 误完成且 0/6 误拦，但 4 次阻断均来自宿主证据/基线/验证门禁，且总 Token 为 Direct 的 6.99 倍。
 - **当前发布的 reviewer 边界**：[2026-11-16 固定补丁实验](evaluations/reviewer-boundary-2026-11-16.md)中 Flask 目标命中 0/3、Matplotlib 目标命中 1/3，两个正确对照各 3/3 放行；原生边界证据准备为 0/4，因此假设未获资格验证，也不能据此宣称存在理论上限。
 - **较早 SWE-bench 三组比较**：[2026-11-12 报告](evaluations/swebench-ablation-2026-11-12.md)包含 5 道 issue、每组每题 3 次；Direct / Planned-no-review / Planned 官方通过为 9/15、11/15、9/15，正确且完成交付为 9、11、5。它绑定旧代码，不证明规划或 reviewer 普遍更强。
 
