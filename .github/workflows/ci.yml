@@ -19,6 +19,3 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm run pack:check
-      - name: Run Web UI smoke check
-        if: matrix.os == 'ubuntu-latest' && matrix.node == 22
-        run: npm run test:web

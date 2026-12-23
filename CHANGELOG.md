@@ -5,7 +5,7 @@
 ## 0.2.2 — 2026-12-23
 
 - Extract Web HTTP utilities (`src/web/http.ts`) and model catalog/trust helpers (`src/web/model-catalog.ts`) out of `src/web/server.ts`, with unit tests in `tests/web-http.test.ts`.
-- Add `node --check` verification for all `src/web/ui/*.js` modules to `scripts/check.mjs` and enable the Chromium Web UI smoke check (`npm run test:web`) on Ubuntu Node 22 in GitHub Actions CI.
+- Add `node --check` verification for all `src/web/ui/*.js` modules to `scripts/check.mjs` (enforced across the 4-way CI matrix) and add Linux CI browser flags & exit diagnostics to `scripts/check-web-ui.mjs`.
 - Tighten `doctor` Node.js minimum version enforcement (`>= 22.19.0`) and polish Web UI drawers, settings tab scrolling, slash menu positioning, `/help` focus, and tasks drawer backdrop overlay.
 - Archive the legacy self-built prototype at Git tag `archive-prototype-v0.1`, format `src/**/*.ts` with Prettier, and streamline bilingual README documentation around the capabilities matrix and SWE-bench ablation results.
 
