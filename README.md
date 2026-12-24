@@ -159,6 +159,6 @@ npm run pack:check
 npm run eval:smoke -- --workflow ablation
 ```
 
-[GitHub v0.2.2](https://github.com/sun-sh/forge-agent/releases/tag/v0.2.2) 提供可安装的 tgz 与 SHA-256；下载并核对后，可用 `npm install -g ./forge-agent-0.2.2.tgz` 安装，再运行 `forge-agent web`。尚未发布 npm registry 或桌面安装器；发布流程见[运行文档](docs/operations.md)。欢迎提供脱敏复现或参与[贡献](CONTRIBUTING.md)。
+[GitHub v0.3.0](https://github.com/sun-sh/forge-agent/releases/tag/v0.3.0) 提供可安装的 tgz 与 SHA-256；下载并核对后，可用 `npm install -g ./forge-agent-0.3.0.tgz` 安装，再运行 `forge-agent web`。尚未发布 npm registry 或桌面安装器；发布流程见[运行文档](docs/operations.md)。欢迎提供脱敏复现或参与[贡献](CONTRIBUTING.md)。
 
 [MIT License](LICENSE)。感谢 [Pi](https://github.com/earendil-works/pi) 和本项目使用的开源依赖。
