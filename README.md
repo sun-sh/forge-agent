@@ -126,18 +126,18 @@ flowchart TD
 
 ## 评测证据
 
-**最新陌生仓库复测**（2026-12-23，基于 `1b32733`，`gpt-6.2-sol` / `openai-responses` / `medium`，3 个未测过的陌生仓库 × 每组 2 轮 = 18 次执行，详见[完整报告](docs/evaluations/swebench-ablation-2026-12-23.md)）：
+**架构优化前后同题集对照**（2026-12-24，基于 `eacb62f` vs 2026-12-23 基线 `1b32733`，`gpt-6.2-sol` / `openai-responses` / `medium`，相同 3 个陌生仓库 × 每组 2 轮 = 18 次执行，详见[前后对照报告](docs/evaluations/swebench-ablation-2026-12-24.md)与[基线报告](docs/evaluations/swebench-ablation-2026-12-23.md)）：
 
-| 指标 | Direct（默认） | Planned（无审阅） | Planned + 独立 Reviewer |
+| 指标 | Direct（前 → 后） | Planned-no-review（前 → 后） | Planned + 独立 Reviewer（前 → 后） |
 | --- | ---: | ---: | ---: |
-| 官方通过 | **2/6** (33.3%) | **2/6** (33.3%) | **2/6** (33.3%) |
-| 正确且完成交付 | **2/6** | **2/6** | **2/6** |
-| 误完成（完成但未通过） | 4 (66.7%) | 4 (66.7%) | **0 (0.0%)** |
-| 阻断但官方通过 | 0 | 0 | 0 |
-| P50 耗时 | 107.1 s | 141.4 s | 252.6 s |
-| 请求 Token（含缓存读取） | 1.41M (1.00×) | 4.02M (2.85×) | 9.84M (6.99×) |
+| 官方通过 | 2/6 → **2/6** | 2/6 → **2/6** | 2/6 → **1/6** |
+| 正确且完成交付 | 2 → 2 | 2 → 2 | 2 → **0** |
+| 误完成（完成但未通过） | 4 → 4 | 4 → 4 | 0 → 0 |
+| 请求总 Token（含缓存） | 1.41M → 1.70M | 4.02M → **3.52M (−12.3%)** | 9.84M → **3.77M (−61.6%)** |
+| `xarray-4094` 单题峰值 Token | 207K → 418K | 2.28M → **690K (−69.8%)** | 4.02M → **544K (−86.5%)** |
+| P50 耗时 | 107.1 s → 124.1 s | 141.4 s → 180.0 s | 252.6 s → 240.1 s |
 
-说明：3 组官方通过率一致；`planned` 拦下了全部 4 次未通过交付且未误拦 2 次正确交付，但逐条核查 `taskError` 可见 **4 次阻断全部来自宿主证据/基线/验证门禁，而非 LLM Reviewer 直接发现语义缺陷**，且耗时与 Token 代价显著更高。
+说明：`InspectReadGuard` 有效消除了 `inspect` 阶段的整文件翻页上下文爆炸（`planned` 总 Token 下降 **61.6%**，`xarray-4094` 单题下降 **86.5%**）；`DirectEvidenceGate` 与 `AffectedTestDiscovery` 已在默认 `direct` 路径稳定采集 post-edit 测试证据。但多子 Agent `behavior_plan` 流程依然脆弱（本轮误拦 1 份官方通过补丁，交付 0/6），因此继续保持 **Adaptive/Direct 为默认**。
 
 **历史 SWE-bench Lite 三组工作流消融**（2026-11-12，较早提交，`deepseek-flash`，5 道 issue × 每组 3 轮 = 45 次执行，详见[完整报告](docs/evaluations/swebench-ablation-2026-11-12.md)）：
 
