@@ -2,8 +2,14 @@
 
 ## 中文摘要
 
-本页汇总工程回归、模拟服务和真实模型评测；三者不能互相替代。公开结果均绑定各自记录的代码、模型、协议与预算，不代表后续版本。
+本页严格区分**当前版本工程回归**、**当前版本真实模型证据**与**历史提交实测快照**；三者不能互相替代，公开结果均绑定各自记录的代码、模型、协议与预算，不代表后续版本。
 
+### 当前版本（`v0.3.0` / `651bc62`）边界声明
+- **确定性工程验证**：68 个测试文件 / 1,017 条无模型测试（4 矩阵 CI）+ `web-ui-smoke` 浏览器验证；覆盖写时诊断、零配置受影响测试探测、`DirectEvidenceGate`、可选 Docker 容器沙箱与保护路径，**仅证明工程链路，不代表模型编码修复率**。
+- **真实模型质量证据**：`v0.3.0` 在 `eacb62f` 之后新增了写时诊断、`run_affected_tests` 与 Docker 沙箱，**尚未在 `v0.3.0` 上完成多仓库对照实测**。下一轮对照将在规格明确的新陌生仓库上比较 Forge Direct（`v0.3.0`）与底层 Pi Agent。
+
+### 历史提交的真实模型评测与归因
+- **逐题失败归因（`eacb62f`，2026-12-24）**：[18 次执行逐题归因报告](evaluations/failure-attribution-2026-12-24.md)核查每条运行的补丁与官方测试日志，确认 17/18 非空补丁均准确找到目标文件且 0 回归；`pytest-8906` / `sphinx-8506` 主要受未公开精确文案与历史 AST 切分影响，而 `xarray-4094` 在 `planned` 上的 2 次未交付（1 次通过却误拦、1 次空补丁）均来自 `behavior_plan` 交接门禁。
 - **架构优化前后同题集对照（`eacb62f` vs `1b32733`）**：[2026-12-24 报告](evaluations/swebench-ablation-2026-12-24.md)在完全相同的 3 个陌生仓库（`xarray-4094` / `pytest-8906` / `sphinx-8506`）上复测：`InspectReadGuard` 将 `planned` 总 Token 从 9.84M 压降至 **3.77M（−61.6%）**，`xarray-4094` 单题从 4.02M 降至 **544K（−86.5%）**；`DirectEvidenceGate` + `AffectedTestDiscovery` 在 `direct` 路径稳定生效（2/6 通过，1.70M Token）；但 `planned` 仍受 `behavior_plan` 交接脆弱性影响（1/6 通过，0/6 完成），进一步验证了保持 Direct/Adaptive 默认的工程判断。
 - **陌生仓库改造前基线（`1b32733`）**：[2026-12-23 报告](evaluations/swebench-ablation-2026-12-23.md)使用 `gpt-6.2-sol`（`openai-responses` / `medium`）跑 3 个未测过的陌生仓库 × 每组 2 轮（18 次执行）；三组官方通过均为 2/6，Direct / Planned-no-review 误完成 4/6，Planned 为 0/6 误完成且 0/6 误拦，但 4 次阻断均来自宿主证据/基线/验证门禁，且总 Token 为 Direct 的 6.99 倍。
 - **当前发布的 reviewer 边界**：[2026-11-16 固定补丁实验](evaluations/reviewer-boundary-2026-11-16.md)中 Flask 目标命中 0/3、Matplotlib 目标命中 1/3，两个正确对照各 3/3 放行；原生边界证据准备为 0/4，因此假设未获资格验证，也不能据此宣称存在理论上限。

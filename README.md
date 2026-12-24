@@ -29,7 +29,7 @@ Forge 基于 **Pi Coding Agent 1.4.0** 构建，Pi 负责模型与工具循环�
 | **上下文压缩、防翻页护栏与五维预算** | Pi + Forge | 自动/手动/可取消压缩；`src/task/inspect-guard.ts` 防止只读阶段整文件翻页撑爆上下文；时长、回合、工具调用、生成 Token 与费用五维预算限额（`src/task/budget.ts`） |
 | **三层跨会话记忆** | Forge | `src/web/memory.ts`：`global / project / session` 三层记忆、四类标签、来源证据 `provenance` 与待审阅队列；`src/web/conversations.ts` 支持同项目旧会话按需引用 |
 | **异步子 Agent 与 Git Worktree 隔离** | Forge | `src/web/subagents.ts` 与 `src/task/worktrees.ts`：只读探索/审阅 + 独立 worktree 补丁提案，人工审阅应用后主项目复验 |
-| **SWE-bench 消融评测流水线** | Forge | 45 次三组对照实测（据此保留 Adaptive 为默认策略，见[评测证据](#评测证据)）、外部 Oracle 与无 Key 补判工作流（`.github/workflows/swebench-*.yml`） |
+| **SWE-bench 对照与补判流水线** | Forge | 外部 Docker Oracle、无 Key 补判与可复现评测工作流（`.github/workflows/swebench-*.yml`）；历史消融与陌生仓库复测均绑定各自提交快照，详见[评测证据](#评测证据) |
 
 ## 快速启动
 
@@ -124,9 +124,21 @@ flowchart TD
 
 数据默认在 `~/.forge-agent`（支持 `FORGE_AGENT_HOME` 及旧 `PFORGE_HOME` / `~/.pforge`）。Agent、MCP、扩展和命令拥有启动者系统权限，项目信任与 worktree 都不是 OS 沙箱。完整威胁模型见[安全边界说明（中文）](docs/security.zh.md)与英文版 [SECURITY.md](SECURITY.md)。
 
-## 评测证据
+## 评测证据（区分工程验证、历史基线与当前版本实测）
 
-**架构优化前后同题集对照**（2026-12-24，基于 `eacb62f` vs 2026-12-23 基线 `1b32733`，`gpt-6.2-sol` / `openai-responses` / `medium`，相同 3 个陌生仓库 × 每组 2 轮 = 18 次执行，详见[前后对照报告](docs/evaluations/swebench-ablation-2026-12-24.md)与[基线报告](docs/evaluations/swebench-ablation-2026-12-23.md)）：
+为避免把旧版本分数或无模型单元测试读成当前版本的真实修复能力证明，以下三类证据严格分开记录：
+
+### 1. 当前版本（`v0.3.0`）工程回归证据（无模型，不代表修复率）
+- `npm run check`（4 矩阵 CI：Ubuntu/Windows × Node 22/24）：**68 个测试文件 / 1,017 条测试**通过，验证写时诊断、零配置受影响测试探测、可选 Docker 容器沙箱、防 TOCTOU 保护路径、任务恢复、故障注入与打包安装。
+- `web-ui-smoke`：独立无头浏览器工作流验证本地 Web 工作台启动、鉴权、会话与页面渲染。
+
+### 2. 当前版本（`v0.3.0`）真实模型修复能力证据
+- **`v0.3.0`（`651bc62`）包含 `eacb62f` 之后新增的写时诊断、`run_affected_tests` 与可选 Docker 沙箱改动，尚未在 `v0.3.0` 上完成多仓库真实模型对照实测**。
+- 下一轮验证将在**行为测试明确、无隐式文案陷阱的新一批陌生仓库**上，在同一预算下直接对比 **Forge Direct（`v0.3.0`）与底层 Pi Agent**，并保留每题测试结果与最终 diff。
+
+### 3. 历史提交的真实模型评测基线（仅代表对应提交与模型）
+
+**陌生仓库改造前后对照（`eacb62f` vs `1b32733`，2026-12-23 / 2026-12-24）**（`gpt-6.2-sol` / `openai-responses` / `medium`，3 个陌生仓库 × 每组 2 轮 = 每版 18 次执行，详见[前后对照报告](docs/evaluations/swebench-ablation-2026-12-24.md)、[基线报告](docs/evaluations/swebench-ablation-2026-12-23.md)与[18 次逐题失败归因](docs/evaluations/failure-attribution-2026-12-24.md)）：
 
 | 指标 | Direct（前 → 后） | Planned-no-review（前 → 后） | Planned + 独立 Reviewer（前 → 后） |
 | --- | ---: | ---: | ---: |
@@ -137,9 +149,9 @@ flowchart TD
 | `xarray-4094` 单题峰值 Token | 207K → 418K | 2.28M → **690K (−69.8%)** | 4.02M → **544K (−86.5%)** |
 | P50 耗时 | 107.1 s → 124.1 s | 141.4 s → 180.0 s | 252.6 s → 240.1 s |
 
-说明：`InspectReadGuard` 有效消除了 `inspect` 阶段的整文件翻页上下文爆炸（`planned` 总 Token 下降 **61.6%**，`xarray-4094` 单题下降 **86.5%**）；`DirectEvidenceGate` 与 `AffectedTestDiscovery` 已在默认 `direct` 路径稳定采集 post-edit 测试证据。但多子 Agent `behavior_plan` 流程依然脆弱（本轮误拦 1 份官方通过补丁，交付 0/6），因此继续保持 **Adaptive/Direct 为默认**。
+逐题失败归因结论：17/18 非空补丁均精准定位到目标文件且 0 例破坏 `PASS_TO_PASS`；`pytest-8906` 与 `sphinx-8506` 的未通过主要来自未公开精确报错文案与历史 AST 切分契约，而 `planned` 在 `xarray-4094` 上的 2 次未交付（1 次通过却误拦、1 次空补丁）全部源自 `behavior_plan` 交接门禁本身。`InspectReadGuard` 有效消除了 `inspect` 整文件翻页上下文爆炸（`planned` 总 Token **−61.6%**），但多子 Agent 审阅链路仍保持可选，默认路径坚持 **Adaptive/Direct**。
 
-**历史 SWE-bench Lite 三组工作流消融**（2026-11-12，较早提交，`deepseek-flash`，5 道 issue × 每组 3 轮 = 45 次执行，详见[完整报告](docs/evaluations/swebench-ablation-2026-11-12.md)）：
+**早期五题三组消融（`e17f903` / `ee74e75`，2026-11-12）**（较早提交，`deepseek-flash`，5 道 issue × 每组 3 轮 = 45 次执行，详见[完整报告](docs/evaluations/swebench-ablation-2026-11-12.md)）：
 
 | 指标 | Direct（默认） | Planned（无审阅） | Planned + 独立 Reviewer |
 | --- | ---: | ---: | ---: |
