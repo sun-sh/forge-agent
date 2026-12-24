@@ -201,7 +201,7 @@ export function createPforgeVerification(
     managed?: () => boolean;
     onOutcome?: (outcome: PforgeVerificationOutcome) => void;
     initialOutcome?: PforgeVerificationOutcome;
-    disableAffectedTestsTool?: boolean;
+    enableAffectedTestsTool?: boolean;
   } = {},
 ): PforgeVerificationRuntime {
   let loaded = loadConfig(cwd);
@@ -484,7 +484,7 @@ export function createPforgeVerification(
       }),
     );
 
-    if (!options.disableAffectedTestsTool)
+    if (options.enableAffectedTestsTool)
       pi.registerTool(
         defineTool({
           name: 'run_affected_tests',

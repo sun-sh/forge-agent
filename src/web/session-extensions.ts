@@ -31,9 +31,9 @@ export interface DirectEvidenceExtensionDeps {
 }
 
 /**
- * Combines:
- * 1. Zero-side-effect edit-time syntax diagnostics right after `write`/`edit` (Aider/Cursor pattern).
- * 2. Direct-mode engineering discipline prompt + 1-shot deterministic post-edit test evidence gate.
+ * Combines zero-overhead deterministic guardrails for `direct` tasks:
+ * 1. Zero-side-effect edit-time syntax diagnostics right after `write`/`edit` (0 tokens when syntax is valid).
+ * 2. 1-shot deterministic post-edit test evidence gate on `agent_before_settle` (0 extra turns when tests already passed).
  */
 export function createDirectEvidenceExtension(deps: DirectEvidenceExtensionDeps): ExtensionFactory {
   return (pi) => {
@@ -48,15 +48,6 @@ export function createDirectEvidenceExtension(deps: DirectEvidenceExtensionDeps)
           )
           .map((tool) => tool.name),
       );
-
-    pi.on('before_agent_start', (event) => {
-      if (!deps.isControllerActive() && deps.isAgentMode() && deps.isDirectWorkflow()) {
-        event.systemPromptOptions.sections['forge_direct_discipline'] =
-          'ENGINEERING DISCIPLINE: When fixing a bug or regression in a Git repository, inspect recent file history (e.g. `git log -n 5 -p <file>`) if prior-version behavior is mentioned; after your final code edit, run focused existing tests (or `run_affected_tests`, preserving protected test files) and double-check exact error messages, warnings, and edge cases against the original request before finishing.';
-      } else {
-        delete event.systemPromptOptions.sections['forge_direct_discipline'];
-      }
-    });
 
     pi.on('tool_result', async (event) => {
       if (
@@ -104,7 +95,14 @@ export function createDirectEvidenceExtension(deps: DirectEvidenceExtensionDeps)
       const builtins = shellTools();
       const entries = deps.getBranch();
       const extraPaths = (direct.artifacts ?? []).map((item) => item.path);
-      const initial = evaluateDirectEvidence(entries, direct.id, builtins, [], extraPaths);
+      const initial = evaluateDirectEvidence(
+        entries,
+        direct.id,
+        builtins,
+        [],
+        extraPaths,
+        deps.project,
+      );
       if (!initial.editedCodeFiles.length) return;
       const affected = await discoverAffectedTests(deps.project, initial.editedCodeFiles);
       const evidence = evaluateDirectEvidence(
@@ -113,6 +111,7 @@ export function createDirectEvidenceExtension(deps: DirectEvidenceExtensionDeps)
         builtins,
         affected,
         initial.editedCodeFiles,
+        deps.project,
       );
       if (!shouldNudgeDirectEvidence(evidence)) return;
       deps.markNudged();

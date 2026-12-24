@@ -1,3 +1,4 @@
+import { isAbsolute, relative } from 'node:path';
 import { z } from 'zod';
 import { classifyCommandReceipt, sensitiveCommandEvidence } from './review-evidence.js';
 import { isCodeFilePath } from '../verification/test-discovery.js';
@@ -52,11 +53,20 @@ function shellCommandFromArgs(args: unknown): string | undefined {
   return typeof cmd === 'string' && cmd.trim() ? cmd.trim() : undefined;
 }
 
-function pathFromArgs(args: unknown): string | undefined {
+function normalizeEditedPath(raw: string, projectRoot?: string): string {
+  const trimmed = raw.trim();
+  if (projectRoot && isAbsolute(trimmed)) {
+    const rel = relative(projectRoot, trimmed).replaceAll('\\', '/');
+    if (rel && !rel.startsWith('..') && !isAbsolute(rel)) return rel.replace(/^\.\//, '');
+  }
+  return trimmed.replaceAll('\\', '/').replace(/^\.\//, '');
+}
+
+function pathFromArgs(args: unknown, projectRoot?: string): string | undefined {
   if (!args || typeof args !== 'object' || Array.isArray(args)) return undefined;
   const raw = (args as Record<string, unknown>)['path'];
   return typeof raw === 'string' && raw.trim()
-    ? raw.trim().replaceAll('\\', '/').replace(/^\.\//, '')
+    ? normalizeEditedPath(raw, projectRoot)
     : undefined;
 }
 
@@ -71,6 +81,7 @@ export function evaluateDirectEvidence(
   builtinShellTools: ReadonlySet<string>,
   affectedTests: ReadonlyArray<string> = [],
   extraEditedFiles: ReadonlyArray<string> = [],
+  projectRoot?: string,
 ): DirectTestEvidence {
   // Slice entries belonging to this task (after its first pforge.task entry).
   let startIndex = -1;
@@ -109,7 +120,7 @@ export function evaluateDirectEvidence(
         callMeta.set(id, {
           name,
           command: shellCommandFromArgs(block['arguments']),
-          path: pathFromArgs(block['arguments']),
+          path: pathFromArgs(block['arguments'], projectRoot),
         });
       }
       continue;
@@ -157,7 +168,7 @@ export function evaluateDirectEvidence(
   }
 
   for (const path of extraEditedFiles) {
-    const normalized = path.replaceAll('\\', '/').replace(/^\.\//, '');
+    const normalized = normalizeEditedPath(path, projectRoot);
     if (isCodeFilePath(normalized)) editedSet.add(normalized);
   }
 

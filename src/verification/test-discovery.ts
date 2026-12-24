@@ -54,7 +54,7 @@ const MAX_WALK_DEPTH = 6;
 export function isTestFilePath(relPath: string): boolean {
   const normalized = relPath.replaceAll('\\', '/');
   return (
-    /(?:^|\/)(?:test_[^/]+\.py|[^/]+_test\.py)$/i.test(normalized) ||
+    /(?:^|\/)(?:(?:unit)?test_[^/]+\.py|[^/]+_test\.py)$/i.test(normalized) ||
     /(?:^|\/)[^/]+\.(?:test|spec)\.(?:[cm]?[jt]sx?)$/i.test(normalized) ||
     /(?:^|\/)[^/]+_test\.go$/i.test(normalized) ||
     /(?:^|\/)(?:tests?|testing|__tests__)\/[^/]+\.(?:py|[cm]?[jt]sx?|go)$/i.test(normalized)
@@ -70,7 +70,7 @@ export function isCodeFilePath(relPath: string): boolean {
 function tokenize(segment: string): string[] {
   const cleaned = segment
     .replace(/\.[^.]+$/, '')
-    .replace(/^test_/, '')
+    .replace(/^(?:unit)?test_/, '')
     .replace(/_test$/, '')
     .replace(/\.(?:test|spec)$/, '')
     .replace(/^_+/, '');
@@ -185,7 +185,7 @@ export async function discoverAffectedTests(
       .replace(/^_+/, '');
     const baseStem = basename(file, extname(file))
       .toLowerCase()
-      .replace(/^test_/, '')
+      .replace(/^(?:unit)?test_/, '')
       .replace(/_test$/, '')
       .replace(/\.(?:test|spec)$/, '');
     const fileTokens = new Set(tokenize(file));

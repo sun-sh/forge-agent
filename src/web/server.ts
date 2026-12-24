@@ -1316,7 +1316,7 @@ export async function startWebConsole(
             : '当前为只读阶段，不执行项目验证命令。'),
       isProjectTrusted: () => trustView(trustStore, projectSettings, project).trusted,
       managed: () => controller.active,
-      disableAffectedTestsTool: Boolean(options.evaluation?.barePi),
+      enableAffectedTestsTool: false,
       initialOutcome:
         restoredTask?.verification ??
         verificationOutcomeSchema.safeParse(
@@ -1471,7 +1471,14 @@ export async function startWebConsole(
         ...(task.changes?.files.filter((file) => file.observed).map((file) => file.path) ?? []),
       ];
       const entries = session.manager.getBranch();
-      const initial = evaluateDirectEvidence(entries, task.id, shellTools, [], extraPaths);
+      const initial = evaluateDirectEvidence(
+        entries,
+        task.id,
+        shellTools,
+        [],
+        extraPaths,
+        session.project,
+      );
       const affected = initial.editedCodeFiles.length
         ? await discoverAffectedTests(session.project, initial.editedCodeFiles)
         : [];
@@ -1481,6 +1488,7 @@ export async function startWebConsole(
         shellTools,
         affected,
         initial.editedCodeFiles,
+        session.project,
       );
     }
   }

@@ -102,6 +102,14 @@ describe('discoverAffectedTests', () => {
         'tests/migrations/test_writer.py',
         'tests/migrations/test_optimizer.py',
       ]);
+
+      await mkdir(join(root, 'pylint', 'lint'), { recursive: true });
+      await mkdir(join(root, 'tests', 'lint'), { recursive: true });
+      await writeFile(join(root, 'pylint', 'lint', 'expand_modules.py'), '');
+      await writeFile(join(root, 'tests', 'lint', 'unittest_expand_modules.py'), '');
+      await writeFile(join(root, 'tests', 'lint', 'unittest_lint.py'), '');
+      const pylintFound = await discoverAffectedTests(root, ['pylint/lint/expand_modules.py']);
+      expect(pylintFound[0]).toBe('tests/lint/unittest_expand_modules.py');
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -210,5 +218,24 @@ describe('DirectEvidenceGate', () => {
     ]);
     expect(skipped.status).toBe('missing_after_edit');
     expect(shouldNudgeDirectEvidence(skipped)).toBe(true);
+  });
+
+  it('normalizes absolute edited paths inside projectRoot without duplicates', () => {
+    const root = join(tmpdir(), 'forge-abs-root');
+    const absFile = join(root, 'pylint', 'lint', 'pylinter.py');
+    const entries = makeTaskEntries('t8', [
+      { tool: 'edit', path: absFile },
+      { tool: 'bash', command: 'pytest tests/lint/unittest_lint.py', output: '4 passed in 0.2s' },
+    ]);
+    const evidence = evaluateDirectEvidence(
+      entries,
+      't8',
+      SHELL_TOOLS,
+      ['tests/lint/unittest_lint.py'],
+      ['pylint/lint/pylinter.py'],
+      root,
+    );
+    expect(evidence.editedCodeFiles).toEqual(['pylint/lint/pylinter.py']);
+    expect(evidence.status).toBe('passed_after_edit');
   });
 });
