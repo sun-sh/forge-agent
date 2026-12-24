@@ -94,7 +94,7 @@ async function runEvaluation() {
   const validation = JSON.parse(await readFile(resolve(option('--validation')), 'utf8'));
   const valid = validateCohort(validation, bundle.manifest, backendHash);
   const workflow = option('--workflow', 'ablation'), workflows = workflow === 'ablation' ? ['direct', 'planned', 'planned-no-review'] : [workflow];
-  if (workflows.some((flow) => !['direct', 'planned', 'planned-no-review'].includes(flow))) throw new Error('Unknown workflow');
+  if (workflows.some((flow) => !['direct', 'bare-pi', 'planned', 'planned-no-review'].includes(flow))) throw new Error('Unknown workflow');
   const thinking = z.enum(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']).parse(option('--thinking', 'medium'));
   const rawLimits = JSON.parse(await readFile(resolve(option('--budget')), 'utf8'));
   const schedule = evaluationSchedule(bundle.manifest.tasks, workflows, integer('--repeat', 1, 1, 5));

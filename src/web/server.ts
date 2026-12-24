@@ -164,6 +164,7 @@ export interface WebConsoleOptions {
   /** Programmatic-only evaluator hooks; never exposed through the Web API. */
   evaluation?: {
     allowReviewAblation: true;
+    barePi?: boolean;
     beforeVerification?(context: { project: string; task: TaskState }): Promise<void> | void;
   };
 }
@@ -945,24 +946,28 @@ export async function startWebConsole(
         },
         { name: 'forge-subagents', factory: session.subagents!.extension },
         { name: 'forge-output-guard', factory: session.outputGuard.extension },
-        {
-          name: 'forge-direct-evidence',
-          factory: createDirectEvidenceExtension({
-            project: session.project,
-            isControllerActive: () => session.controller.active,
-            isRunning: () => session.running,
-            isAgentMode: () => session.mode === 'agent',
-            isDirectWorkflow: () => session.workflow === 'direct',
-            isTrusted: () =>
-              trustView(trustStore, session.settingsManager, session.project).trusted,
-            wasNudged: () => Boolean(session.directEvidenceNudged),
-            markNudged: () => {
-              session.directEvidenceNudged = true;
-            },
-            getTask: () => session.controller.state,
-            getBranch: () => session.manager.getBranch(),
-          }),
-        },
+        ...(options.evaluation?.barePi
+          ? []
+          : [
+              {
+                name: 'forge-direct-evidence',
+                factory: createDirectEvidenceExtension({
+                  project: session.project,
+                  isControllerActive: () => session.controller.active,
+                  isRunning: () => session.running,
+                  isAgentMode: () => session.mode === 'agent',
+                  isDirectWorkflow: () => session.workflow === 'direct',
+                  isTrusted: () =>
+                    trustView(trustStore, session.settingsManager, session.project).trusted,
+                  wasNudged: () => Boolean(session.directEvidenceNudged),
+                  markNudged: () => {
+                    session.directEvidenceNudged = true;
+                  },
+                  getTask: () => session.controller.state,
+                  getBranch: () => session.manager.getBranch(),
+                }),
+              },
+            ]),
         { name: 'pforge-verification', factory: session.verification.extension },
         {
           name: 'forge-behavior-execution',
@@ -1311,6 +1316,7 @@ export async function startWebConsole(
             : '当前为只读阶段，不执行项目验证命令。'),
       isProjectTrusted: () => trustView(trustStore, projectSettings, project).trusted,
       managed: () => controller.active,
+      disableAffectedTestsTool: Boolean(options.evaluation?.barePi),
       initialOutcome:
         restoredTask?.verification ??
         verificationOutcomeSchema.safeParse(
@@ -1444,6 +1450,7 @@ export async function startWebConsole(
     task.budget = budget.snapshot();
     task.progress = session.progress?.snapshot();
     if (
+      !options.evaluation?.barePi &&
       session.mode === 'agent' &&
       task.workflow === 'direct' &&
       !['answer', 'explore', 'verify'].includes(task.kind ?? '') &&

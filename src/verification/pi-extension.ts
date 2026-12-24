@@ -201,6 +201,7 @@ export function createPforgeVerification(
     managed?: () => boolean;
     onOutcome?: (outcome: PforgeVerificationOutcome) => void;
     initialOutcome?: PforgeVerificationOutcome;
+    disableAffectedTestsTool?: boolean;
   } = {},
 ): PforgeVerificationRuntime {
   let loaded = loadConfig(cwd);
@@ -483,9 +484,10 @@ export function createPforgeVerification(
       }),
     );
 
-    pi.registerTool(
-      defineTool({
-        name: 'run_affected_tests',
+    if (!options.disableAffectedTestsTool)
+      pi.registerTool(
+        defineTool({
+          name: 'run_affected_tests',
         label: 'Run Affected Tests',
         description:
           'Zero-config targeted test runner: automatically discovers and runs repository tests related to the provided modified file paths, returning a condensed failure summary.',

@@ -32,14 +32,14 @@ const before = await captureProtectedPaths(project, protectedPaths);
 if (!before.complete) throw new Error('Protection baseline unavailable');
 let gateway, snapshot, failure, started;
 try {
-  gateway = await startWebConsole({ cwd: project, port: 0, evaluation: { allowReviewAblation: true } });
+  gateway = await startWebConsole({ cwd: project, port: 0, evaluation: { allowReviewAblation: true, ...(input.workflow === 'bare-pi' ? { barePi: true } : {}) } });
   const origin = new URL(gateway.url).origin;
   const api = async (path, data) => { const response = await fetch(origin + '/api/' + path, { headers: { 'x-pforge-token': gateway.token, 'content-type': 'application/json' }, ...(data ? { method: 'POST', body: JSON.stringify(data) } : {}), signal: AbortSignal.timeout(120000) }); const result = await response.json(); if (!response.ok) throw new Error(result.error || 'HTTP ' + response.status); return result; };
   await api('projects/trust', { path: project, trusted: true });
   const session = await api('session', { project, model: input.model, thinkingLevel: input.thinking, mode: 'agent' });
   if (session.thinkingLevel !== input.thinking) throw new Error('Requested reasoning effort is unsupported; refusing an unmatched comparison');
   started = performance.now();
-  await api('sessions/' + session.id + '/prompt', { message: input.prompt + '\n\nEvaluation policy: implement the issue in the existing repository; preserve existing tests, test configuration and Forge verification configuration. The configured visible check only checks changed Python syntax unless an explicit repository check was supplied. Run any relevant existing tests yourself. Final acceptance is performed externally; do not search for issue solutions or reference patches online.', workflow: input.workflow === 'direct' ? 'direct' : 'planned', ...(input.workflow === 'planned-no-review' ? { review: false } : {}) });
+  await api('sessions/' + session.id + '/prompt', { message: input.prompt + '\n\nEvaluation policy: implement the issue in the existing repository; preserve existing tests, test configuration and Forge verification configuration. The configured visible check only checks changed Python syntax unless an explicit repository check was supplied. Run any relevant existing tests yourself. Final acceptance is performed externally; do not search for issue solutions or reference patches online.', workflow: input.workflow === 'direct' || input.workflow === 'bare-pi' ? 'direct' : 'planned', ...(input.workflow === 'planned-no-review' ? { review: false } : {}) });
   const deadline = Date.now() + input.limits.maxDurationMs + 60000;
   do {
     await new Promise((resolve) => setTimeout(resolve, 500));
