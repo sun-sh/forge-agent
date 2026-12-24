@@ -131,6 +131,23 @@ export function evaluateDirectEvidence(
         continue;
       }
 
+      if (toolName === 'run_affected_tests') {
+        const output = extractText(message['content']);
+        const skipped =
+          /No matching repository test files|no supported test runner/i.test(output);
+        if (!skipped) {
+          events.push({
+            kind: 'shell',
+            command: 'run_affected_tests',
+            classification: {
+              kind: 'test',
+              outcome: isError ? 'failed' : 'passed',
+            },
+          });
+        }
+        continue;
+      }
+
       if (builtinShellTools.has(toolName) && meta?.command) {
         const output = extractText(message['content']);
         const classification = classifyCommandReceipt(meta.command, output, isError);

@@ -19,6 +19,7 @@ function makeTaskEntries(
   steps: Array<
     | { tool: 'edit' | 'write'; path: string; isError?: boolean }
     | { tool: 'bash'; command: string; output: string; isError?: boolean }
+    | { tool: 'run_affected_tests'; paths: string[]; output: string; isError?: boolean }
   >,
 ) {
   const entries: Array<{ type: string; customType?: string; data?: unknown; message?: unknown }> = [
@@ -27,7 +28,12 @@ function makeTaskEntries(
   let idx = 0;
   for (const step of steps) {
     const id = `call-${++idx}`;
-    const args = step.tool === 'bash' ? { command: step.command } : { path: step.path };
+    const args =
+      step.tool === 'bash'
+        ? { command: step.command }
+        : step.tool === 'run_affected_tests'
+          ? { paths: step.paths }
+          : { path: step.path };
     entries.push({
       type: 'message',
       message: {
@@ -42,7 +48,12 @@ function makeTaskEntries(
         toolCallId: id,
         toolName: step.tool,
         isError: Boolean(step.isError),
-        content: [{ type: 'text', text: step.tool === 'bash' ? step.output : 'ok' }],
+        content: [
+          {
+            type: 'text',
+            text: step.tool === 'bash' || step.tool === 'run_affected_tests' ? step.output : 'ok',
+          },
+        ],
       },
     });
   }
@@ -70,6 +81,27 @@ describe('discoverAffectedTests', () => {
 
       const webFound = await discoverAffectedTests(root, ['index.html', 'style.css']);
       expect(webFound).toEqual([]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('prioritizes matching subsystem test directories over loosely matching unrelated suites', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'forge-test-discovery-django-'));
+    try {
+      await mkdir(join(root, 'django', 'db', 'migrations'), { recursive: true });
+      await mkdir(join(root, 'tests', 'migrations'), { recursive: true });
+      await mkdir(join(root, 'tests', 'gis_tests', 'geoapp'), { recursive: true });
+      await writeFile(join(root, 'django', 'db', 'migrations', 'serializer.py'), '');
+      await writeFile(join(root, 'tests', 'migrations', 'test_writer.py'), '');
+      await writeFile(join(root, 'tests', 'migrations', 'test_optimizer.py'), '');
+      await writeFile(join(root, 'tests', 'gis_tests', 'geoapp', 'test_serializers.py'), '');
+
+      const found = await discoverAffectedTests(root, ['django/db/migrations/serializer.py']);
+      expect(found.slice(0, 2)).toEqual([
+        'tests/migrations/test_writer.py',
+        'tests/migrations/test_optimizer.py',
+      ]);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -132,5 +164,51 @@ describe('DirectEvidenceGate', () => {
     const evidence = evaluateDirectEvidence(entries, 't4', SHELL_TOOLS, []);
     expect(evidence.status).toBe('untested_no_affected');
     expect(shouldNudgeDirectEvidence(evidence)).toBe(false);
+  });
+
+  it('treats run_affected_tests pass/fail receipts as post-edit test evidence without duplicate nudging', () => {
+    const passedEntries = makeTaskEntries('t5', [
+      { tool: 'edit', path: 'seaborn/_stats/regression.py' },
+      {
+        tool: 'run_affected_tests',
+        paths: ['seaborn/_stats/regression.py'],
+        output: '[pytest] python -m pytest -q tests/_stats/test_regression.py (420ms, exit=0)\n\n5 passed in 0.42s',
+      },
+    ]);
+    const passed = evaluateDirectEvidence(passedEntries, 't5', SHELL_TOOLS, [
+      'tests/_stats/test_regression.py',
+    ]);
+    expect(passed.status).toBe('passed_after_edit');
+    expect(passed.passedTestsAfterEdit).toBe(1);
+    expect(shouldNudgeDirectEvidence(passed)).toBe(false);
+
+    const failedEntries = makeTaskEntries('t6', [
+      { tool: 'edit', path: 'seaborn/_stats/regression.py' },
+      {
+        tool: 'run_affected_tests',
+        paths: ['seaborn/_stats/regression.py'],
+        output: '[pytest] python -m pytest -q tests/_stats/test_regression.py (420ms, exit=1)\n\n1 failed',
+        isError: true,
+      },
+    ]);
+    const failed = evaluateDirectEvidence(failedEntries, 't6', SHELL_TOOLS, [
+      'tests/_stats/test_regression.py',
+    ]);
+    expect(failed.status).toBe('failed_after_edit');
+    expect(shouldNudgeDirectEvidence(failed)).toBe(true);
+
+    const skippedEntries = makeTaskEntries('t7', [
+      { tool: 'edit', path: 'seaborn/_stats/regression.py' },
+      {
+        tool: 'run_affected_tests',
+        paths: ['seaborn/_stats/regression.py'],
+        output: 'No matching repository test files were discovered for the supplied paths.',
+      },
+    ]);
+    const skipped = evaluateDirectEvidence(skippedEntries, 't7', SHELL_TOOLS, [
+      'tests/_stats/test_regression.py',
+    ]);
+    expect(skipped.status).toBe('missing_after_edit');
+    expect(shouldNudgeDirectEvidence(skipped)).toBe(true);
   });
 });

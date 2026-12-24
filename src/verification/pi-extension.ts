@@ -533,9 +533,9 @@ export function createPforgeVerification(
             };
           }
           const runSignal = signal ?? new AbortController().signal;
-          try {
-            const result = await executeCommand({
-              command: plan.command,
+          const runPlan = async (activePlan: typeof plan) =>
+            executeCommand({
+              command: activePlan.command,
               cwd,
               timeoutMs: 180_000,
               maxOutputBytes: 120_000,
@@ -544,20 +544,35 @@ export function createPforgeVerification(
               outputId: `affected_${Date.now()}`,
               sandbox,
             });
+          let activePlan = plan;
+          try {
+            let result = await runPlan(activePlan);
+            if (
+              activePlan.runner === 'pytest' &&
+              result.exitCode !== 0 &&
+              /No module named ['"]?pytest/i.test(result.combined || '')
+            ) {
+              activePlan = {
+                runner: 'unittest',
+                files: activePlan.files,
+                command: `python -m unittest ${activePlan.files.join(' ')}`,
+              };
+              result = await runPlan(activePlan);
+            }
             const passed = result.exitCode === 0 && !result.failure;
             const summary = summarizeTestOutput(result.combined || '(no output)');
             return {
               content: [
                 {
                   type: 'text',
-                  text: `[${plan.runner}] ${plan.command} (${result.durationMs}ms, exit=${result.exitCode})\n\n${summary}`,
+                  text: `[${activePlan.runner}] ${activePlan.command} (${result.durationMs}ms, exit=${result.exitCode})\n\n${summary}`,
                 },
               ],
               details: {
                 passed,
-                runner: plan.runner,
-                command: plan.command,
-                files: plan.files,
+                runner: activePlan.runner,
+                command: activePlan.command,
+                files: activePlan.files,
                 exitCode: result.exitCode,
               },
               isError: !passed,
@@ -570,8 +585,13 @@ export function createPforgeVerification(
                   ? error.message
                   : String(error);
             return {
-              content: [{ type: 'text', text: `[${plan.runner}] ${plan.command}\n\n${detail}` }],
-              details: { passed: false, runner: plan.runner, command: plan.command, files: plan.files },
+              content: [{ type: 'text', text: `[${activePlan.runner}] ${activePlan.command}\n\n${detail}` }],
+              details: {
+                passed: false,
+                runner: activePlan.runner,
+                command: activePlan.command,
+                files: activePlan.files,
+              },
               isError: true,
             };
           }

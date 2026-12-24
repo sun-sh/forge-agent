@@ -48,7 +48,7 @@ const CODE_EXTENSIONS = new Set([
   '.rb',
 ]);
 
-const MAX_WALK_FILES = 6_000;
+const MAX_WALK_FILES = 25_000;
 const MAX_WALK_DEPTH = 6;
 
 export function isTestFilePath(relPath: string): boolean {
@@ -89,10 +89,12 @@ function tokenize(segment: string): string[] {
 
 function extractTargetSignals(changedPaths: ReadonlyArray<string>): {
   stems: Set<string>;
+  parentDirs: Set<string>;
   tokens: Set<string>;
   extensions: Set<string>;
 } {
   const stems = new Set<string>();
+  const parentDirs = new Set<string>();
   const tokens = new Set<string>();
   const extensions = new Set<string>();
   for (const raw of changedPaths) {
@@ -105,11 +107,12 @@ function extractTargetSignals(changedPaths: ReadonlyArray<string>): {
     const stem = basename(file, ext).toLowerCase().replace(/^_+/, '');
     if (stem.length >= 2 && !GENERIC_SEGMENTS.has(stem)) stems.add(stem);
     for (const token of tokenize(file)) tokens.add(token);
-    // Include immediate parent directory tokens (e.g. sphinx/domains/std.py -> domain, domains)
-    const parent = parts.length >= 2 ? parts[parts.length - 2]! : '';
+    // Include immediate parent directory tokens (e.g. sphinx/domains/std.py -> domain, domains; django/db/migrations/serializer.py -> migrations)
+    const parent = parts.length >= 2 ? parts[parts.length - 2]!.toLowerCase().replace(/^_+/, '') : '';
+    if (parent.length >= 3 && !GENERIC_SEGMENTS.has(parent)) parentDirs.add(parent);
     for (const token of tokenize(parent)) tokens.add(token);
   }
-  return { stems, tokens, extensions };
+  return { stems, parentDirs, tokens, extensions };
 }
 
 function compatibleExtension(testExt: string, changedExts: ReadonlySet<string>): boolean {
@@ -131,8 +134,8 @@ export async function discoverAffectedTests(
   changedPaths: ReadonlyArray<string>,
   maxResults = 6,
 ): Promise<string[]> {
-  const { stems, tokens, extensions } = extractTargetSignals(changedPaths);
-  if (!stems.size && !tokens.size) return [];
+  const { stems, parentDirs, tokens, extensions } = extractTargetSignals(changedPaths);
+  if (!stems.size && !tokens.size && !parentDirs.size) return [];
 
   const testFiles: string[] = [];
   let visited = 0;
@@ -175,16 +178,22 @@ export async function discoverAffectedTests(
 
   const scored: Array<{ path: string; score: number }> = [];
   for (const rel of testFiles) {
-    const file = rel.split('/').at(-1) ?? rel;
+    const parts = rel.split('/');
+    const file = parts.at(-1) ?? rel;
+    const testParent = (parts.length >= 2 ? parts[parts.length - 2]! : '')
+      .toLowerCase()
+      .replace(/^_+/, '');
     const baseStem = basename(file, extname(file))
       .toLowerCase()
       .replace(/^test_/, '')
       .replace(/_test$/, '')
       .replace(/\.(?:test|spec)$/, '');
     const fileTokens = new Set(tokenize(file));
-    const pathTokens = new Set(rel.split('/').flatMap((segment) => tokenize(segment)));
+    const pathTokens = new Set(parts.flatMap((segment) => tokenize(segment)));
 
     let score = 0;
+    const sameSubsystemDir = Boolean(testParent && parentDirs.has(testParent));
+    if (sameSubsystemDir) score += 7;
     for (const stem of stems) {
       if (baseStem === stem) score += 10;
       else if (fileTokens.has(stem)) score += 6;
@@ -194,7 +203,7 @@ export async function discoverAffectedTests(
       if (fileTokens.has(token)) score += 2;
       else if (pathTokens.has(token)) score += 1;
     }
-    if (score >= 4) scored.push({ path: rel, score });
+    if (score >= 6) scored.push({ path: rel, score });
   }
 
   scored.sort(

@@ -1,7 +1,14 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, extname, join } from 'node:path';
 
-export type DetectedTestRunner = 'pytest' | 'vitest' | 'jest' | 'node-test' | 'go-test';
+export type DetectedTestRunner =
+  | 'django-test'
+  | 'pytest'
+  | 'unittest'
+  | 'vitest'
+  | 'jest'
+  | 'node-test'
+  | 'go-test';
 
 export interface AffectedTestPlan {
   runner: DetectedTestRunner;
@@ -79,11 +86,39 @@ function readPackageJson(projectRoot: string): Record<string, unknown> | undefin
   }
 }
 
+function hasPytestConfig(projectRoot: string): boolean {
+  if (
+    existsSync(join(projectRoot, 'pytest.ini')) ||
+    existsSync(join(projectRoot, 'conftest.py')) ||
+    existsSync(join(projectRoot, 'tests', 'conftest.py')) ||
+    existsSync(join(projectRoot, 'testing', 'conftest.py'))
+  )
+    return true;
+  for (const file of ['pyproject.toml', 'setup.cfg', 'tox.ini']) {
+    const full = join(projectRoot, file);
+    if (!existsSync(full)) continue;
+    try {
+      const content = readFileSync(full, 'utf8');
+      if (/\[(?:tool\.)?pytest|pytest/i.test(content)) return true;
+    } catch {
+      /* ignore */
+    }
+  }
+  return false;
+}
+
 export function detectProjectTestRunner(
   projectRoot: string,
   targetFiles: ReadonlyArray<string> = [],
 ): DetectedTestRunner | undefined {
   const exts = new Set(targetFiles.map((file) => extname(file).toLowerCase()));
+
+  if (
+    (exts.has('.py') || !exts.size) &&
+    existsSync(join(projectRoot, 'tests', 'runtests.py'))
+  ) {
+    return 'django-test';
+  }
 
   if (
     exts.has('.py') ||
@@ -93,7 +128,7 @@ export function detectProjectTestRunner(
         existsSync(join(projectRoot, 'setup.cfg')) ||
         existsSync(join(projectRoot, 'setup.py'))))
   ) {
-    return 'pytest';
+    return hasPytestConfig(projectRoot) ? 'pytest' : 'unittest';
   }
 
   if (exts.has('.go') || (!exts.size && existsSync(join(projectRoot, 'go.mod')))) {
@@ -136,6 +171,26 @@ export function buildAffectedTestCommand(
   const runner = detectProjectTestRunner(projectRoot, files);
   if (!runner) return undefined;
 
+  if (runner === 'django-test') {
+    const pyFiles = files.filter((file) => file.endsWith('.py'));
+    if (!pyFiles.length) return undefined;
+    const labels = [
+      ...new Set(
+        pyFiles.map((file) =>
+          file
+            .replace(/^tests\//, '')
+            .replace(/\.py$/, '')
+            .replaceAll('/', '.'),
+        ),
+      ),
+    ];
+    return {
+      runner,
+      files: pyFiles,
+      command: `python tests/runtests.py ${labels.map(quoteArg).join(' ')}`,
+    };
+  }
+
   if (runner === 'pytest') {
     const pyFiles = files.filter((file) => file.endsWith('.py'));
     if (!pyFiles.length) return undefined;
@@ -143,6 +198,16 @@ export function buildAffectedTestCommand(
       runner,
       files: pyFiles,
       command: `python -m pytest -q ${pyFiles.map(quoteArg).join(' ')}`,
+    };
+  }
+
+  if (runner === 'unittest') {
+    const pyFiles = files.filter((file) => file.endsWith('.py'));
+    if (!pyFiles.length) return undefined;
+    return {
+      runner,
+      files: pyFiles,
+      command: `python -m unittest ${pyFiles.map(quoteArg).join(' ')}`,
     };
   }
 

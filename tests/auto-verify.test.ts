@@ -45,6 +45,30 @@ describe('zero-config affected test runner & output summarizer', () => {
         files: ['pkg/math/add_test.go'],
         command: 'go test ./pkg/math',
       });
+
+      await mkdir(join(root, 'django-app', 'tests', 'migrations'), { recursive: true });
+      await writeFile(join(root, 'django-app', 'tests', 'runtests.py'), '#!/usr/bin/env python\n');
+      await writeFile(join(root, 'django-app', 'setup.cfg'), '[metadata]\nname = Django\n');
+      expect(
+        buildAffectedTestCommand(join(root, 'django-app'), [
+          'tests/migrations/test_writer.py',
+          'tests/migrations/test_optimizer.py',
+        ]),
+      ).toEqual({
+        runner: 'django-test',
+        files: ['tests/migrations/test_writer.py', 'tests/migrations/test_optimizer.py'],
+        command: 'python tests/runtests.py migrations.test_writer migrations.test_optimizer',
+      });
+
+      await mkdir(join(root, 'unittest-app', 'tests'), { recursive: true });
+      await writeFile(join(root, 'unittest-app', 'setup.py'), 'from setuptools import setup\n');
+      expect(
+        buildAffectedTestCommand(join(root, 'unittest-app'), ['tests/test_core.py']),
+      ).toEqual({
+        runner: 'unittest',
+        files: ['tests/test_core.py'],
+        command: 'python -m unittest tests/test_core.py',
+      });
     } finally {
       await rm(root, { recursive: true, force: true });
     }

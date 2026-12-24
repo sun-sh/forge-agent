@@ -11,15 +11,32 @@ const input = JSON.parse(await readFile('/tmp/forge-input.json', 'utf8'));
 const git = (args, env = {}) => execute('git', ['--no-pager', '-c', 'core.hooksPath=', '-c', 'core.fsmonitor=false', ...args], { cwd: project, env: { ...process.env, ...env }, timeout: 30000, maxBuffer: 8_000_000 });
 const testPath = (path) => /(^|\/)(?:tests?|testing)(\/|$)|(^|\/)test_[^/]+\.py$|(^|\/)[^/]+_test\.py$|(^|\/)conftest\.py$/.test(path);
 const internal = ['forge-agent.json', 'pforge.json', 'pforge.yaml', 'pforge.yml', 'forge-agent.yaml', 'forge-agent.yml'];
-const tracked = (await git(['ls-files', '-z'])).stdout.split('\0').filter(Boolean);
+const lsRows = (await git(['ls-files', '-s', '-z'])).stdout.split('\0').filter(Boolean).map((line) => {
+  const tab = line.indexOf('\t');
+  return { mode: line.slice(0, 6), path: line.slice(tab + 1) };
+});
+const tracked = lsRows.filter((row) => row.mode !== '120000').map((row) => row.path);
+const trackedLinks = new Set(lsRows.filter((row) => row.mode === '120000').map((row) => row.path));
+const containsTrackedLink = (dir) => [...trackedLinks].some((link) => link === dir || link.startsWith(dir + '/'));
 const actualHead = (await git(['rev-parse', 'HEAD'])).stdout.trim();
 try { await git(['merge-base', '--is-ancestor', input.baseCommit, actualHead]); } catch { throw new Error('Task image HEAD is not based on base_commit: actual_head=' + actualHead + '; base_commit=' + input.baseCommit + '; environment_setup_commit=' + input.environmentSetupCommit); }
 const effectiveHead = actualHead;
-// Reduce directories to avoid thousands of redundant literal protection entries.
+// Reduce directories to avoid thousands of redundant literal protection entries,
+// while excluding directories that contain pre-existing tracked fixture symlinks
+// (e.g. pylint symlink test fixtures) by descending one level around the symlink.
+const safeProtectDirs = (dir) => {
+  if (!containsTrackedLink(dir)) return [dir];
+  const children = [...new Set(tracked.filter((p) => p.startsWith(dir + '/')).map((p) => {
+    const rest = p.slice(dir.length + 1);
+    const slash = rest.indexOf('/');
+    return slash >= 0 ? `${dir}/${rest.slice(0, slash)}` : p;
+  }))].sort();
+  return children.flatMap((child) => (containsTrackedLink(child) ? [] : [child]));
+};
 const roots = [...new Set(tracked.filter(testPath).map((path) => {
   const parts = path.split('/'), index = parts.findIndex((part) => /^(tests?|testing)$/.test(part));
   return index >= 0 ? parts.slice(0, index + 1).join('/') : path;
-}))].sort();
+}))].sort().flatMap(safeProtectDirs);
 const protectedPaths = [...roots.filter((path, index) => !roots.some((parent, prior) => prior !== index && path.startsWith(parent + '/'))), ...internal];
 if (protectedPaths.length > 200) throw new Error('Test protection exceeds host bounds; use a reviewed cohort adaptation');
 const syntax = `import py_compile,subprocess,os\npaths=subprocess.check_output(['git','diff','--name-only','-z',${JSON.stringify(effectiveHead)}]).decode().split('\\0')+subprocess.check_output(['git','ls-files','--others','--exclude-standard','-z']).decode().split('\\0')\nfor p in sorted(set(paths)):\n if p.endswith('.py') and os.path.isfile(p): py_compile.compile(p,doraise=True)\nprint('Changed Python syntax checked; hidden acceptance remains external.')\n`;
@@ -29,7 +46,7 @@ for (const path of internal) try { await lstat(join(project, path)); throw new E
 await writeFile(join(project, 'forge-agent.json'), JSON.stringify({ verify: [{ name: input.visibleCommand ? 'reviewed-visible-check' : 'changed-python-syntax', command: input.visibleCommand || 'python /tmp/forge-visible.py', timeoutMs: 600000 }], verifyRetries: 1, protect: protectedPaths }));
 await writeFile('/tmp/forge-home/web-settings.json', JSON.stringify({ budget: input.limits }));
 const before = await captureProtectedPaths(project, protectedPaths);
-if (!before.complete) throw new Error('Protection baseline unavailable');
+if (!before.complete) throw new Error('Protection baseline unavailable: ' + (before.reason || 'unknown'));
 let gateway, snapshot, failure, started;
 try {
   gateway = await startWebConsole({ cwd: project, port: 0, evaluation: { allowReviewAblation: true, ...(input.workflow === 'bare-pi' ? { barePi: true } : {}) } });

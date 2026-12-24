@@ -73,7 +73,7 @@ export function classifyCommandReceipt(
   // summary is unfamiliar; an error word in a test name is not a failed test.
   const plain = output.replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, '');
   const test =
-    /(?:\b(?:pytest|py\.test|unittest|vitest|jest|mocha|tox)\b|\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?test\b|\bnode\b[^\n]*\s--test\b|\bbin[\\/]test\b)/i.test(
+    /(?:\b(?:pytest|py\.test|unittest|vitest|jest|mocha|tox)\b|\bruntests\.py\b|\bmanage\.py\s+test\b|\b(?:npm|pnpm|yarn|bun|go|cargo)\s+(?:run\s+)?test\b|\bnode\b[^\n]*\s--test\b|\bbin[\\/]test\b)/i.test(
       command,
     ) ||
     /\b\d+\s+passed\b|\bno tests? (?:ran|collected|found)\b|^Ran\s+\d+\s+tests?\b|^# tests\s+\d+\b/im.test(
