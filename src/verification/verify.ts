@@ -4,7 +4,7 @@ import {
   type CommandFailure,
   type CommandOutputResult,
 } from '../tools/command.js';
-import type { VerifyCommand } from '../config.js';
+import type { SandboxConfig, VerifyCommand } from '../config.js';
 import { readFile } from 'node:fs/promises';
 
 export interface VerificationResult {
@@ -59,6 +59,7 @@ export async function runVerification(
   commands: VerifyCommand[],
   signal: AbortSignal,
   outputRoot: string,
+  sandbox?: SandboxConfig,
 ): Promise<VerificationReport> {
   const results: VerificationResult[] = [];
   for (const command of commands) {
@@ -74,6 +75,7 @@ export async function runVerification(
         signal,
         outputDir: outputRoot,
         outputId: `verify_${results.length}_${Date.now()}`,
+        sandbox,
       });
     } catch (error) {
       if (!(error instanceof CommandExecutionError)) throw error;

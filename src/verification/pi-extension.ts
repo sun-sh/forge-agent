@@ -16,6 +16,9 @@ import {
   VerificationInterruptedError,
   type VerificationReport,
 } from './verify.js';
+import { CommandExecutionError, executeCommand } from '../tools/command.js';
+import { buildAffectedTestCommand, summarizeTestOutput } from './auto-verify.js';
+import { discoverAffectedTests } from './test-discovery.js';
 import {
   captureWorkspace,
   invalidateEvidence,
@@ -204,6 +207,7 @@ export function createPforgeVerification(
   let commands = loaded.config.verify;
   let retries = loaded.config.verifyRetries;
   let protect = loaded.config.protect;
+  let sandbox = loaded.config.sandbox;
   let protectionBaseline: Promise<ProtectedSnapshot> | undefined;
   const outcome: PforgeVerificationOutcome = options.initialOutcome
     ? structuredClone(options.initialOutcome)
@@ -224,6 +228,7 @@ export function createPforgeVerification(
     commands = next.config.verify;
     retries = next.config.verifyRetries;
     protect = next.config.protect;
+    sandbox = next.config.sandbox;
     return next;
   };
   const beginTurn = (runId = randomUUID(), continuation?: PforgeVerificationOutcome) => {
@@ -355,7 +360,7 @@ export function createPforgeVerification(
       .then(() => captureWorkspace(cwd, signal))
       .then((workspace) => {
         before = workspace;
-        return runVerification(cwd, commands, signal, verificationOutputRoot(cwd));
+        return runVerification(cwd, commands, signal, verificationOutputRoot(cwd), sandbox);
       })
       .then(async (report) => {
         outcome.report = report;
@@ -474,6 +479,100 @@ export function createPforgeVerification(
             isError:
               outcome.status !== 'skipped' && (outcome.status === 'failed' || !report.passed),
           };
+        },
+      }),
+    );
+
+    pi.registerTool(
+      defineTool({
+        name: 'run_affected_tests',
+        label: 'Run Affected Tests',
+        description:
+          'Zero-config targeted test runner: automatically discovers and runs repository tests related to the provided modified file paths, returning a condensed failure summary.',
+        parameters: Type.Object({
+          paths: Type.Array(Type.String(), {
+            description: 'Project-relative modified source file paths.',
+          }),
+        }),
+        async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+          const reason = blocked();
+          if (reason)
+            return {
+              content: [{ type: 'text', text: reason }],
+              details: { passed: false },
+              isError: true,
+            };
+          if (!ctx.isProjectTrusted()) {
+            const message = 'Project is not trusted; refusing to run repository tests.';
+            return {
+              content: [{ type: 'text', text: message }],
+              details: { passed: false },
+              isError: true,
+            };
+          }
+          const paths = Array.isArray(params?.paths)
+            ? params.paths.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+            : [];
+          const affected = await discoverAffectedTests(cwd, paths);
+          const plan = buildAffectedTestCommand(cwd, affected);
+          if (!plan) {
+            return {
+              content: [
+                {
+                  type: 'text',
+                  text:
+                    affected.length > 0
+                      ? `Discovered related tests (${affected.join(', ')}), but no supported test runner was detected automatically.`
+                      : 'No matching repository test files were discovered for the supplied paths.',
+                },
+              ],
+              details: { passed: false, affected, runner: null },
+              isError: false,
+            };
+          }
+          const runSignal = signal ?? new AbortController().signal;
+          try {
+            const result = await executeCommand({
+              command: plan.command,
+              cwd,
+              timeoutMs: 180_000,
+              maxOutputBytes: 120_000,
+              signal: runSignal,
+              outputDir: verificationOutputRoot(cwd),
+              outputId: `affected_${Date.now()}`,
+              sandbox,
+            });
+            const passed = result.exitCode === 0 && !result.failure;
+            const summary = summarizeTestOutput(result.combined || '(no output)');
+            return {
+              content: [
+                {
+                  type: 'text',
+                  text: `[${plan.runner}] ${plan.command} (${result.durationMs}ms, exit=${result.exitCode})\n\n${summary}`,
+                },
+              ],
+              details: {
+                passed,
+                runner: plan.runner,
+                command: plan.command,
+                files: plan.files,
+                exitCode: result.exitCode,
+              },
+              isError: !passed,
+            };
+          } catch (error) {
+            const detail =
+              error instanceof CommandExecutionError
+                ? `${error.message}\n\n${summarizeTestOutput(error.result.combined)}`
+                : error instanceof Error
+                  ? error.message
+                  : String(error);
+            return {
+              content: [{ type: 'text', text: `[${plan.runner}] ${plan.command}\n\n${detail}` }],
+              details: { passed: false, runner: plan.runner, command: plan.command, files: plan.files },
+              isError: true,
+            };
+          }
         },
       }),
     );

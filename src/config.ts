@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { z } from 'zod';
 import { pforgeHome } from './pforge-home.js';
+import { sandboxConfigSchema, type SandboxConfig } from './tools/sandbox.js';
 import { normalizeProtectedPath, safeProtectedPath } from './verification/protected.js';
 
 const commandSchema = z.object({
@@ -28,11 +29,13 @@ const configSchema = z
     verify: z.array(commandSchema).default([]),
     verifyRetries: z.number().int().min(0).max(5).default(2),
     protect: z.array(protectedPathSchema).max(200).default([]),
+    sandbox: sandboxConfigSchema.optional(),
   })
   .strict();
 
 export type AgentConfig = z.infer<typeof configSchema>;
 export type VerifyCommand = z.infer<typeof commandSchema>;
+export type { SandboxConfig };
 
 export interface LoadedConfig {
   config: AgentConfig;

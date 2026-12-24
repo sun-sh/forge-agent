@@ -20,13 +20,13 @@ Forge 基于 **Pi Coding Agent 1.4.0** 构建，Pi 负责模型与工具循环�
 | 能力域 | 归属 | 说明与关键模块 |
 | --- | --- | --- |
 | **双端工作台** | Forge + Pi | 本机 Web 工作区（Git Diff、文件浏览、可控终端、任务中心）+ Pi TUI 终端入口 |
-| **编程工具与有界命令执行** | Pi + Forge | Pi 内置读/写/改/搜索/Shell 工具；Forge 实现 `src/tools/command.ts` 有界超时与进程树终止（早期自研原型保留在 tag `archive-prototype-v0.1`） |
+| **编程工具、写时诊断与可选容器沙箱** | Pi + Forge | Pi 内置读/写/改/搜索/Shell 工具；Forge 提供 `src/verification/edit-diagnostics.ts` 零副作用写时语法诊断（JSON/YAML/JS/Python AST）、`src/tools/command.ts` 有界命令执行与 `src/tools/sandbox.ts` 可选 Docker 容器沙箱（`--network none` / `--cap-drop=ALL` / `--read-only` / 零宿主机密钥透传） |
 | **任务状态机与中断恢复** | Forge | `src/task/controller.ts`、检查点、输出截断续接与重启恢复，不重复追加请求也不重放工具副作用 |
 | **MCP 协议生态** | Forge + Pi | `src/web/mcp.ts`：stdio + Streamable HTTP、OAuth PKCE、`Codemode / Deferred / Direct / Hidden` 四种暴露策略与空闲重连 |
 | **Skill 技能包与 Slash Command** | Forge + Pi | 内置 11 个斜杠命令 + 项目技能/模板发现、本地目录导入、预览、开关与热重载（`src/web/skills.ts`） |
-| **生命周期扩展与验证门禁** | Forge + Pi | 基于 Pi `ExtensionFactory` 挂接验证、Shell 超时与行为门禁扩展；`forge-agent.json` 严格 Schema |
+| **生命周期扩展与零配置测试门禁** | Forge + Pi | 基于 Pi `ExtensionFactory` 挂接 `forge-agent.json` 严格验证、Shell 超时、`run_affected_tests` 零配置受影响测试探测与日志摘要（`src/verification/auto-verify.ts`）、以及默认 `direct` 路径的 post-edit 测试门禁（`src/task/direct-evidence.ts`） |
 | **安全边界与防 TOCTOU 保护路径** | Forge | `src/verification/protected.ts` 逐层 `lstat` + `realpath` + `ino/mtime/size` 校验、项目信任、Plan/Ask 只读模式、本地网关 Token + HttpOnly Cookie、公网 IP 固定防 SSRF（`src/web/network.ts`） |
-| **上下文压缩与五维预算** | Pi + Forge | 自动/手动/可取消压缩；时长、回合、工具调用、生成 Token 与费用五维预算限额（`src/task/budget.ts`） |
+| **上下文压缩、防翻页护栏与五维预算** | Pi + Forge | 自动/手动/可取消压缩；`src/task/inspect-guard.ts` 防止只读阶段整文件翻页撑爆上下文；时长、回合、工具调用、生成 Token 与费用五维预算限额（`src/task/budget.ts`） |
 | **三层跨会话记忆** | Forge | `src/web/memory.ts`：`global / project / session` 三层记忆、四类标签、来源证据 `provenance` 与待审阅队列；`src/web/conversations.ts` 支持同项目旧会话按需引用 |
 | **异步子 Agent 与 Git Worktree 隔离** | Forge | `src/web/subagents.ts` 与 `src/task/worktrees.ts`：只读探索/审阅 + 独立 worktree 补丁提案，人工审阅应用后主项目复验 |
 | **SWE-bench 消融评测流水线** | Forge | 45 次三组对照实测（据此保留 Adaptive 为默认策略，见[评测证据](#评测证据)）、外部 Oracle 与无 Key 补判工作流（`.github/workflows/swebench-*.yml`） |
@@ -92,7 +92,7 @@ flowchart TD
 | `src/web/ui/` | 浏览器客户端：聊天、历史会话、设置、工作区与任务进度 |
 | `src/task/` | 宿主任务状态、阶段编排、队列、预算、持久化、检查点和子任务 |
 | `src/verification/` | 项目检查、受保护路径和当前版本证据门禁 |
-| `src/tools/command.ts` | 验证和本机终端共用的有界命令执行器 |
+| `src/tools/command.ts`、`src/tools/sandbox.ts` | 验证和本机终端共用的有界命令执行器与可选 Docker 容器沙箱 |
 | Pi Coding Agent SDK | 模型/工具回合、Provider、会话、压缩、MCP、Skills 与资源发现 |
 
 ## 运行约定

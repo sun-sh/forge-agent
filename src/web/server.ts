@@ -86,13 +86,12 @@ import {
 import { executionTimeline } from '../task/timeline.js';
 import { publicTask } from '../task/result.js';
 import { reviewCommandEvidence } from '../task/review-evidence.js';
-import {
-  directEvidenceFollowupPrompt,
-  evaluateDirectEvidence,
-  shouldNudgeDirectEvidence,
-} from '../task/direct-evidence.js';
+import { evaluateDirectEvidence } from '../task/direct-evidence.js';
 import { InspectReadGuard } from '../task/inspect-guard.js';
 import { discoverAffectedTests } from '../verification/test-discovery.js';
+import { createBudgetGuardExtension, createDirectEvidenceExtension } from './session-extensions.js';
+import { handleExtensionsRoute } from './routes-extensions.js';
+import { handleSettingsRoute } from './routes-settings.js';
 import { finalizeExecution, pendingExecutionState } from '../task/lifecycle.js';
 import { TaskRegistry, type TaskRecord } from '../task/registry.js';
 import { captureGit, captureReviewPatch, compareGit, readGitDiff } from '../task/git.js';
@@ -948,79 +947,21 @@ export async function startWebConsole(
         { name: 'forge-output-guard', factory: session.outputGuard.extension },
         {
           name: 'forge-direct-evidence',
-          factory: (pi) => {
-            const shellTools = () =>
-              new Set(
-                pi
-                  .getAllTools()
-                  .filter(
-                    (tool) =>
-                      tool.sourceInfo.source === 'builtin' &&
-                      (tool.name === 'bash' || tool.name === 'powershell'),
-                  )
-                  .map((tool) => tool.name),
-              );
-            pi.on('before_agent_start', (event) => {
-              if (
-                !session.controller.active &&
-                session.mode === 'agent' &&
-                session.workflow === 'direct'
-              ) {
-                event.systemPromptOptions.sections['forge_direct_discipline'] =
-                  'ENGINEERING DISCIPLINE: When fixing a bug or regression in a Git repository, inspect recent file history (e.g. `git log -n 5 -p <file>`) if prior-version behavior is mentioned; after your final code edit, run focused existing tests (preserving protected test files) and double-check exact error messages, warnings, and edge cases against the original request before finishing.';
-              } else {
-                delete event.systemPromptOptions.sections['forge_direct_discipline'];
-              }
-            });
-            pi.on('agent_before_settle', async (event) => {
-              if (
-                event.outcome !== 'completed' ||
-                event.continue ||
-                session.controller.active ||
-                !session.running ||
-                session.mode !== 'agent' ||
-                session.directEvidenceNudged ||
-                !trustView(trustStore, session.settingsManager, session.project).trusted
-              )
-                return;
-              const direct = session.controller.state;
-              if (
-                !direct ||
-                direct.workflow !== 'direct' ||
-                ['answer', 'explore', 'verify'].includes(direct.kind ?? '')
-              )
-                return;
-              const builtins = shellTools();
-              const entries = session.manager.getBranch();
-              const extraPaths = (direct.artifacts ?? []).map((item) => item.path);
-              const initial = evaluateDirectEvidence(entries, direct.id, builtins, [], extraPaths);
-              if (!initial.editedCodeFiles.length) return;
-              const affected = await discoverAffectedTests(
-                session.project,
-                initial.editedCodeFiles,
-              );
-              const evidence = evaluateDirectEvidence(
-                entries,
-                direct.id,
-                builtins,
-                affected,
-                initial.editedCodeFiles,
-              );
-              if (!shouldNudgeDirectEvidence(evidence)) return;
+          factory: createDirectEvidenceExtension({
+            project: session.project,
+            isControllerActive: () => session.controller.active,
+            isRunning: () => session.running,
+            isAgentMode: () => session.mode === 'agent',
+            isDirectWorkflow: () => session.workflow === 'direct',
+            isTrusted: () =>
+              trustView(trustStore, session.settingsManager, session.project).trusted,
+            wasNudged: () => Boolean(session.directEvidenceNudged),
+            markNudged: () => {
               session.directEvidenceNudged = true;
-              return {
-                continue: true,
-                entries: [
-                  {
-                    type: 'custom_message',
-                    customType: 'pforge.direct_evidence_gate',
-                    display: false,
-                    content: directEvidenceFollowupPrompt(evidence),
-                  },
-                ],
-              };
-            });
-          },
+            },
+            getTask: () => session.controller.state,
+            getBranch: () => session.manager.getBranch(),
+          }),
         },
         { name: 'pforge-verification', factory: session.verification.extension },
         {
@@ -1040,89 +981,22 @@ export async function startWebConsole(
         { name: 'pforge-web-mode', factory: session.modePolicy.extension },
         {
           name: 'forge-budget',
-          factory: (pi) => {
-            pi.on('tool_result', (event, ctx) => {
-              if (!session.running) return;
-              const notice = session.progress!.observe(event, session.controller.state?.phase);
-              if (session.progress!.snapshot().status === 'stalled') ctx.abort();
-              const inspectUpdate =
-                session.controller.active &&
-                session.controller.state?.phase === 'inspect' &&
-                session.inspectGuard
-                  ? session.inspectGuard.afterToolResult(
-                      event.toolName,
-                      event.input,
-                      event.content as ReadonlyArray<{ type: string; text?: string }>,
-                      session.controller.state.id,
-                    )
-                  : {};
-              const combinedNotice = [notice, inspectUpdate.notice].filter(Boolean).join('\n');
-              if (inspectUpdate.content || combinedNotice)
-                return {
-                  content: [
-                    ...((inspectUpdate.content as typeof event.content) ?? event.content),
-                    ...(combinedNotice
-                      ? [{ type: 'text' as const, text: '\n[Forge progress notice] ' + combinedNotice }]
-                      : []),
-                  ],
-                };
-            });
-            pi.on('before_agent_start', (_event, ctx) => {
-              const budget = session.budget;
-              if (!budget) return;
-              budget.setAbort(() => {
-                ctx.abort();
-                void session.subagents?.cancelAll();
-              });
-              try {
-                budget.check();
-              } catch {
-                ctx.abort();
-              }
-            });
-            pi.on('turn_start', (_event, ctx) => {
-              const budget = session.budget;
-              if (!budget || budget.recordModelTurn()) return;
-              ctx.abort();
-            });
-            pi.on('tool_call', (event, ctx) => {
-              const progress = session.progress?.snapshot();
-              if (progress?.status === 'stalled')
-                return { block: true, terminate: true, reason: progress.reason! };
-              if (
-                session.controller.active &&
-                session.controller.state?.phase === 'inspect' &&
-                session.inspectGuard
-              ) {
-                const blocked = session.inspectGuard.beforeToolCall(
-                  event.toolName,
-                  event.input,
-                  session.controller.state.id,
-                );
-                if (blocked) return blocked;
-              }
-              const budget = session.budget;
-              if (!budget || budget.recordToolCall()) return;
-              return {
-                block: true,
-                terminate: true,
-                reason: budget.exceededReason ?? '任务预算已用尽',
-              };
-            });
-            pi.on('message_end', (event, ctx) => {
-              const budget = session.budget;
-              const message = event.message as any;
-              if (!budget || message.role !== 'assistant' || !message.usage) return;
-              const pricingKnown = Boolean(
+          factory: createBudgetGuardExtension({
+            isRunning: () => session.running,
+            isControllerActive: () => session.controller.active,
+            getTask: () => session.controller.state,
+            getProgress: () => session.progress,
+            getInspectGuard: () => session.inspectGuard,
+            getBudget: () => session.budget,
+            getModelPricingKnown: () =>
+              Boolean(
                 session.session?.model &&
                 Object.values(session.session.model.cost).some(
                   (price) => typeof price === 'number' && price > 0,
                 ),
-              );
-              if (!budget.recordUsage(message.usage, pricingKnown)) ctx.abort();
-            });
-            pi.on('agent_settled', () => session.budget?.setAbort(undefined));
-          },
+              ),
+            cancelSubagents: () => session.subagents?.cancelAll(),
+          }),
         },
         {
           name: 'pforge-task',
@@ -2420,601 +2294,77 @@ export async function startWebConsole(
         });
         return;
       }
-      if (url.pathname === '/api/skills' && request.method === 'GET') {
-        const { project } = await mcpProject(url.searchParams.get('project'));
-        json(
-          response,
-          200,
-          await skillsControl.snapshot(
-            project,
-            trustView(trustStore, settingsManager, project).trusted,
-          ),
-        );
-        return;
-      }
-      if (url.pathname === '/api/skills/content' && request.method === 'GET') {
-        const { project } = await mcpProject(url.searchParams.get('project'));
-        json(
-          response,
-          200,
-          await skillsControl.content(
-            project,
-            trustView(trustStore, settingsManager, project).trusted,
-            url.searchParams.get('id'),
-          ),
-        );
-        return;
-      }
-      const skillsAction = url.pathname.match(
-        /^\/api\/skills\/(toggle|sources|remove-source|refresh)$/,
-      );
-      if (skillsAction && request.method === 'POST') {
-        const input = await body(request),
-          { project } = await mcpProject(input.project);
-        if (input.scope !== 'global' && input.scope !== 'project')
-          throw new HttpError(400, 'scope must be global or project');
-        await mutateResources(project, input.scope, '技能', async () => {
-          const trusted = trustView(trustStore, settingsManager, project).trusted;
-          if (skillsAction[1] === 'toggle') await skillsControl.toggle(project, trusted, input);
-          else if (skillsAction[1] === 'sources')
-            await skillsControl.addSource(project, trusted, input);
-          else if (skillsAction[1] === 'remove-source')
-            await skillsControl.removeSource(project, trusted, input);
-        });
-        json(response, 200, {
-          snapshot: await skillsControl.snapshot(
-            project,
-            trustView(trustStore, settingsManager, project).trusted,
-          ),
-        });
-        return;
-      }
-      if (url.pathname === '/api/mcp/runtime' && request.method === 'GET') {
-        const { project } = await mcpProject(url.searchParams.get('project'));
-        const live = await Promise.all(
-          (await sessionsForProject(project)).map(async (session) => {
-            const view = session.mcpRuntime?.snapshot();
-            return {
-              id: session.id,
-              title: session.manager.getSessionName() ?? session.title,
-              running: session.running,
-              mode: session.mode,
-              readOnly: session.readOnly,
-              supported: !!session.session && !!view?.supported,
-              checkedAt: view?.checkedAt,
-              refreshing: view?.refreshing,
-              servers: view?.servers ?? [],
-              tools: await mcpControl.liveTools(
-                project,
-                trustView(trustStore, settingsManager, project).trusted,
-                view?.tools ?? [],
-              ),
-            };
-          }),
-        );
-        json(response, 200, { sessions: live });
-        return;
-      }
-      const authAction = url.pathname.match(
-        /^\/api\/mcp\/auth\/([a-f0-9]{32})(?:\/(cancel|redirect))?$/,
-      );
-      if (authAction) {
-        const id = authAction[1]!;
-        if (!authAction[2] && request.method === 'GET') {
-          json(response, 200, mcpControl.auth(id));
-          return;
-        }
-        if (authAction[2] === 'cancel' && request.method === 'POST') {
-          mcpControl.cancelAuth(id);
-          json(response, 200, mcpControl.auth(id));
-          return;
-        }
-        if (authAction[2] === 'redirect' && request.method === 'POST') {
-          const input = await body(request);
-          mcpControl.redirectAuth(id, input.url);
-          json(response, 200, { ok: true });
-          return;
-        }
-      }
-      const mcpTools = url.pathname.match(/^\/api\/mcp\/servers\/([^/]+)\/tools$/);
-      if (mcpTools && request.method === 'POST') {
-        const input = await body(request);
-        const { project } = await mcpProject(input.project);
-        if (input.scope !== 'global' && input.scope !== 'project')
-          throw new HttpError(400, 'scope must be global or project');
-        json(
-          response,
-          200,
-          await mutateMcp(project, input.scope, () =>
-            mcpControl.updateTools(
-              {
-                project,
-                scope: input.scope,
-                name: decodeURIComponent(mcpTools[1]!),
-                revision: input.revision,
-                changes: input.changes,
-              },
-              assertMcpIdle,
-            ),
-          ),
-        );
-        return;
-      }
-      const mcpReconnect = url.pathname.match(
-        /^\/api\/mcp\/sessions\/([a-f0-9]+)\/servers\/([A-Za-z0-9_-]+)\/reconnect$/,
-      );
-      if (mcpReconnect && request.method === 'POST') {
-        const session = sessions.get(mcpReconnect[1]!);
-        if (!session || !session.session || !session.mcpRuntime?.available())
-          throw new HttpError(404, '此会话未加载内置 MCP');
-        if (
-          session.running ||
-          session.busy ||
-          session.task ||
-          mcpMutation ||
-          modelMutation ||
-          mcpOperations
-        )
-          throw new HttpError(409, '请先等待会话或服务操作结束后再重连');
-        session.busy = true;
-        lockedSession = session;
-        let failed = false;
-        await session.mcpRuntime.run('reconnect ' + mcpReconnect[2], {
-          notify: (_message, level) => {
-            if (level === 'error') failed = true;
-          },
-        });
-        session.modePolicy.apply(session.session);
-        session.mcpRuntime.refresh();
-        if (failed) throw new HttpError(409, '重连未成功，请查看会话连接状态并检查服务配置');
-        json(response, 200, { ok: true });
-        return;
-      }
-      const mcpLogin = url.pathname.match(/^\/api\/mcp\/servers\/([^/]+)\/(login|logout)$/);
-      if (mcpLogin && request.method === 'POST') {
-        const input = await body(request);
-        const { project } = await mcpProject(input.project);
-        if (input.scope !== 'global' && input.scope !== 'project')
-          throw new HttpError(400, 'scope must be global or project');
-        if (mcpMutation || modelMutation || mcpOperations || shuttingDown)
-          throw new HttpError(409, 'MCP 服务正在更新或测试，请稍后重试');
-        mcpOperations++;
-        try {
-          const auth = await mcpControl.startAuth(
-            {
-              project,
-              scope: input.scope,
-              name: decodeURIComponent(mcpLogin[1]!),
-              revision: input.revision,
-            },
-            trustView(trustStore, settingsManager, project).trusted,
-            modelRuntime,
-            mcpLogin[2] as 'login' | 'logout',
-          );
-          void auth.done
-            .finally(async () => {
-              mcpOperations--;
-              if (!shuttingDown && mcpControl.auth(auth.view.id).state === 'succeeded') {
-                for (const session of await sessionsForProject(project, input.scope))
-                  session.mcpReloadPending = true;
-                await flushMcpReloads();
-                await emitMcpChanged(project, input.scope);
-              }
-            })
-            .catch(() => {});
-          json(response, 202, auth.view);
-        } catch (error) {
-          mcpOperations--;
-          throw error;
-        }
-        return;
-      }
       if (
-        (url.pathname === '/api/mcp' || url.pathname === '/api/mcp/servers') &&
-        request.method === 'GET'
-      ) {
-        const { project } = await mcpProject(url.searchParams.get('project'));
-        json(response, 200, await mcpSnapshot(project));
-        return;
-      }
-      if (url.pathname === '/api/mcp/servers' && request.method === 'POST') {
-        const input = await body(request);
-        const { project } = await mcpProject(input.project);
-        if (input.scope !== 'global' && input.scope !== 'project')
-          throw new HttpError(400, 'scope must be global or project');
-        if (input.config === undefined) throw new HttpError(400, 'config is required');
-        const saved = await mutateMcp(project, input.scope, () =>
-          mcpControl.save(
-            {
-              project,
-              scope: input.scope,
-              name: input.name,
-              config: input.config,
-              override: input.override === true,
-              revision: input.revision,
-            },
-            assertMcpIdle,
-          ),
-        );
-        json(response, 200, saved);
-        return;
-      }
-      const mcpAction = url.pathname.match(/^\/api\/mcp\/servers\/([^/]+)\/(toggle|test)$/);
-      if (mcpAction && request.method === 'POST') {
-        const name = decodeURIComponent(mcpAction[1]!);
-        const input = await body(request);
-        const { project } = await mcpProject(input.project);
-        const scope =
-          input.scope === 'project' ? 'project' : input.scope === 'global' ? 'global' : undefined;
-        if (!scope) throw new HttpError(400, 'scope must be global or project');
-        if (mcpAction[2] === 'test') {
-          if (mcpOperations >= 3 || mcpMutation || modelMutation || shuttingDown)
-            throw new HttpError(409, 'MCP 服务正在更新或测试，请稍后重试');
-          mcpOperations++;
-          try {
-            const result = await mcpControl.test(
-              { project, scope, name, config: input.config, revision: input.revision },
-              trustView(trustStore, settingsManager, project).trusted,
-              modelRuntime,
-            );
-            json(response, 200, result);
-          } finally {
-            mcpOperations--;
-            void flushMcpReloads();
-          }
-          return;
-        }
-        if (typeof input.enabled !== 'boolean') throw new HttpError(400, 'enabled must be boolean');
-        const changed = await mutateMcp(project, scope, () =>
-          mcpControl.toggle(
-            { project, scope, name, enabled: input.enabled, revision: input.revision },
-            assertMcpIdle,
-          ),
-        );
-        json(response, 200, changed);
-        return;
-      }
-      const mcpDelete = url.pathname.match(/^\/api\/mcp\/servers\/([^/]+)$/);
-      if (mcpDelete && request.method === 'DELETE') {
-        const projectValue = url.searchParams.get('project');
-        const { project } = await mcpProject(projectValue);
-        const scope = url.searchParams.get('scope');
-        if (scope !== 'global' && scope !== 'project')
-          throw new HttpError(400, 'scope must be global or project');
-        const result = await mutateMcp(project, scope, () =>
-          mcpControl.remove(
-            {
-              project,
-              scope,
-              name: decodeURIComponent(mcpDelete[1]!),
-              revision: url.searchParams.get('revision') ?? undefined,
-            },
-            assertMcpIdle,
-          ),
-        );
-        json(response, 200, result);
-        return;
-      }
-      if (url.pathname === '/api/memory' && request.method === 'GET') {
-        if (url.searchParams.get('scope') === 'global' && !url.searchParams.has('project')) {
-          const global = await memoryStore.global();
-          json(response, 200, { global, revisions: { global: memoryRevision(global) } });
-          return;
-        }
-        const { project } = await memoryProject(url.searchParams.get('project'));
-        const sessionId = url.searchParams.get('session');
-        let manager: SessionManager | undefined;
-        if (sessionId) {
-          const session = sessions.get(sessionId);
-          if (!session || !(await sameDirectory(session.project, project)))
-            throw new HttpError(404, '会话不存在或不属于当前项目');
-          manager = session.manager;
-        }
-        const snapshot = await memoryStore.snapshot(project, manager);
-        const prompt = manager
-          ? await memoryStore.promptPlan(
-              project,
-              manager,
-              memoryQuery(
-                manager,
-                sessionId ? sessions.get(sessionId)?.controller.state : undefined,
-              ),
-            )
-          : undefined;
-        json(response, 200, {
-          ...snapshot,
-          revisions: {
-            global: memoryRevision(snapshot.global),
-            project: memoryRevision(snapshot.project),
-            session: memoryRevision(snapshot.session),
+        await handleExtensionsRoute(request, response, url, {
+          skillsControl,
+          mcpControl,
+          memoryStore,
+          trustStore,
+          settingsManager,
+          modelRuntime,
+          sessions,
+          mcpProject,
+          memoryProject,
+          mcpSnapshot,
+          sessionsForProject,
+          assertMcpIdle,
+          assertMemoryIdle,
+          mutateResources,
+          mutateMcp,
+          emitMcpChanged,
+          emitMemoryChanged,
+          flushMcpReloads,
+          historyWritable,
+          isMcpBusy: () => Boolean(mcpMutation || modelMutation || mcpOperations),
+          isMcpTestOverloaded: () => Boolean(mcpOperations >= 3 || mcpMutation || modelMutation),
+          isShuttingDown: () => shuttingDown,
+          incMcpOperations: () => {
+            mcpOperations++;
           },
-          candidates: manager ? await memoryStore.candidateViews(project, manager) : [],
-          ...(prompt ? { promptBudget: prompt.layers } : {}),
-        });
+          decMcpOperations: () => {
+            mcpOperations--;
+          },
+          isMemoryMutation: () => memoryMutation,
+          setMemoryMutation: (value) => {
+            memoryMutation = value;
+          },
+          setLockedSession: (session) => {
+            lockedSession = session;
+          },
+        })
+      )
         return;
-      }
-      if (url.pathname === '/api/memory' && request.method === 'POST') {
-        const input = await body(request);
-        const { project } = await memoryProject(input.project);
-        if (!MEMORY_LAYERS.includes(input.layer as MemoryLayer))
-          throw new MemoryError(400, '记忆层级无效');
-        const layer = input.layer as MemoryLayer;
-        const sessionId = typeof input.session === 'string' ? input.session : undefined;
-        const target = sessionId ? sessions.get(sessionId) : undefined;
-        if (layer === 'session' && !target) throw new MemoryError(404, '当前会话不存在或尚未打开');
-        if (target && !(await sameDirectory(target.project, project)))
-          throw new MemoryError(409, '会话不属于当前项目');
-        if (layer === 'session' && target?.readOnly)
-          throw new MemoryError(409, '当前会话只读，选择可用模型或恢复项目后才能修改会话记忆');
-        if (memoryMutation) throw new HttpError(409, '记忆正在更新，请稍后重试');
-        memoryMutation = true;
-        try {
-          await assertMemoryIdle(layer, project, layer === 'session' ? sessionId : undefined);
-          const previous =
-            layer === 'global'
-              ? await memoryStore.global()
-              : layer === 'project'
-                ? await memoryStore.project(project)
-                : memoryStore.session(target!.manager);
-          if (input.revision !== undefined && input.revision !== memoryRevision(previous))
-            throw new MemoryError(409, '记忆已被其他操作更新，请刷新后保存');
-          const document = await memoryStore.replace(layer, input.items, project, target?.manager);
-          await emitMemoryChanged(project, layer);
-          const memory = await memoryStore.snapshot(project, target?.manager);
-          const prompt = target?.manager
-            ? await memoryStore.promptPlan(
-                project,
-                target.manager,
-                memoryQuery(target.manager, target.controller.state),
-              )
-            : undefined;
-          json(response, 200, {
-            document,
-            revision: memoryRevision(document),
-            memory: { ...memory, ...(prompt ? { promptBudget: prompt.layers } : {}) },
-          });
-        } finally {
-          memoryMutation = false;
-        }
-        return;
-      }
-      if (url.pathname === '/api/memory/candidates' && request.method === 'POST') {
-        const input = await body(request),
-          session = sessions.get(input.session);
-        if (!session || session.readOnly) throw new MemoryError(404, '请先打开可编辑的会话');
-        if (memoryMutation) throw new HttpError(409, '记忆正在更新');
-        memoryMutation = true;
-        try {
-          await assertMemoryIdle('project', session.project);
-          historyWritable(session);
-          if (input.action === 'propose')
-            await memoryStore.propose(session.project, session.manager, input.candidate);
-          else if (['accept', 'reject'].includes(input.action) && typeof input.id === 'string')
-            await memoryStore.resolveCandidate(
-              session.project,
-              session.manager,
-              input.id,
-              input.action,
-              input.revision,
-            );
-          else throw new MemoryError(400, '无效的候选操作');
-          await emitMemoryChanged(session.project, 'project');
-          json(response, 200, {
-            candidates: await memoryStore.candidateViews(session.project, session.manager),
-          });
-        } finally {
-          memoryMutation = false;
-        }
-        return;
-      }
-      if (url.pathname === '/api/providers/custom' && request.method === 'GET') {
-        json(response, 200, { providers: await customProviders.list() });
-        return;
-      }
-      const customProviderDelete = url.pathname.match(/^\/api\/providers\/custom\/([^/]+)$/);
-      if (customProviderDelete && request.method === 'DELETE') {
-        const input = await body(request);
-        const removed = await mutateModels(async () => {
-          const result = await customProviders.remove(
-            decodeURIComponent(customProviderDelete[1]!),
-            input.revision,
-            assertModelsIdle,
-          );
-          for (const session of sessions.values()) {
-            const previousAgent = session.session;
-            if (previousAgent?.model?.provider !== result.id) continue;
-            session.unsubscribe?.();
-            session.unsubscribe = undefined;
-            clearUiRequests(session);
-            session.session = undefined;
-            session.readOnly = true;
-            await retireAgent(previousAgent);
-            emit(session, { type: 'pforge_snapshot', snapshot: sessionSnapshot(session) });
-          }
-          return result;
-        });
-        json(response, 200, {
-          ...removed,
-          ...settingsCatalog(await modelCatalog(modelRuntime, customProviders)),
-        });
-        return;
-      }
-      if (url.pathname === '/api/providers/custom' && request.method === 'POST') {
-        const input = await body(request);
-        const saved = await mutateModels(async () => {
-          const result = await customProviders.save(input, assertModelsIdle);
-          for (const session of sessions.values()) {
-            const previousAgent = session.session;
-            const previous = previousAgent?.model;
-            if (previous?.provider !== result.id || !previousAgent) continue;
-            const updated = modelRuntime.getModel(result.id, previous.id);
-            let refreshed = false;
-            if (updated)
-              try {
-                // A session holds its own model object. Refresh the endpoint together with its key.
-                await previousAgent.setModel(updated, { persist: false });
-                const level = preferredThinkingLevel(updated, previousAgent.thinkingLevel);
-                if (level !== previousAgent.thinkingLevel)
-                  previousAgent.setThinkingLevel(level, { persist: false });
-                refreshed = true;
-              } catch {
-                /* Keep the transcript readable if the updated model cannot be attached. */
-              }
-            if (!refreshed) {
-              session.unsubscribe?.();
-              session.unsubscribe = undefined;
-              clearUiRequests(session);
-              await retireAgent(previousAgent);
-              session.session = undefined;
-              session.readOnly = true;
-            }
-            emit(session, { type: 'pforge_snapshot', snapshot: sessionSnapshot(session) });
-          }
-          return result;
-        });
-        json(response, 200, {
-          ...saved,
-          ...settingsCatalog(await modelCatalog(modelRuntime, customProviders)),
-        });
-        return;
-      }
-      if (url.pathname === '/api/providers/discover' && request.method === 'POST') {
-        json(response, 200, await customProviders.discover(await body(request)));
-        return;
-      }
-      if (url.pathname === '/api/providers/test' && request.method === 'POST') {
-        json(response, 200, await customProviders.test(await body(request)));
-        return;
-      }
-      if (url.pathname === '/api/settings/compaction' && request.method === 'POST') {
-        const input = await body(request);
-        if (typeof input.enabled !== 'boolean') throw new HttpError(400, 'enabled must be boolean');
-        if (
-          openingCount ||
-          [...sessions.values()].some(
-            (session) =>
-              session.running || session.busy || session.task || session.session?.isCompacting,
-          )
-        )
-          throw new HttpError(409, '请先等待所有会话空闲，再修改自动压缩设置');
-        await updateSettings(() => settingsManager.setCompactionEnabled(input.enabled));
-        for (const session of sessions.values()) {
-          await session.settingsManager.reload();
-          if (session.session)
-            session.session.setAutoCompactionEnabled(
-              session.settingsManager.getCompactionEnabled(),
-            );
-          emit(session, { type: 'pforge_snapshot', snapshot: sessionSnapshot(session) });
-        }
-        json(response, 200, { enabled: settingsManager.getCompactionEnabled() });
-        return;
-      }
-      if (url.pathname === '/api/settings' && request.method === 'GET') {
-        await settingsWrite;
-        await settingsManager.reload();
-        const catalog = await modelCatalog(modelRuntime, customProviders);
-        const global = settingsManager.getGlobalSettings();
-        const key =
-          global.defaultProvider && global.defaultModel
-            ? global.defaultProvider + '/' + global.defaultModel
-            : undefined;
-        const selected =
-          catalog.models.find((model: any) => model.key === key && model.available) ??
-          catalog.models.find((model: any) => model.available);
-        json(response, 200, {
-          ...settingsCatalog(catalog),
-          model: selected?.key ?? null,
-          thinkingLevel: selected
-            ? preferredThinkingLevel(
-                selected,
-                global.modelThinkingLevels?.[selected.key] ??
-                  global.defaultThinkingLevel ??
-                  'medium',
-              )
-            : 'off',
-          modelThinkingLevels: global.modelThinkingLevels ?? {},
-          compaction: settingsManager.getCompactionSettings(
-            selected ? { provider: selected.provider, id: selected.id } : undefined,
-          ),
-          budget: agentSettings.budget,
-          reviewBudget: agentSettings.reviewBudget ?? 'standard',
-          budgetValid: agentSettings.valid,
-          budgetDiagnostic: agentSettings.diagnostic,
+      if (
+        await handleSettingsRoute(request, response, url, {
+          root,
+          home,
           settingsPath,
-          piVersion: VERSION,
-          network: { ...networkSettings, lastCheck: network.lastCheck },
-        });
+          modelRuntime,
+          customProviders,
+          settingsManager,
+          network,
+          getNetworkSettings: () => networkSettings,
+          setNetworkSettings: (next) => {
+            networkSettings = next;
+          },
+          getAgentSettings: () => agentSettings,
+          setAgentSettings: (next) => {
+            agentSettings = next;
+          },
+          getSettingsWrite: () => settingsWrite,
+          getOpeningCount: () => openingCount,
+          sessions: () => sessions.values(),
+          assertModelsIdle,
+          mutateModels,
+          mutateResources,
+          updateSettings,
+          clearUiRequests,
+          retireAgent,
+          emit,
+          sessionSnapshot,
+        })
+      )
         return;
-      }
-      if (url.pathname === '/api/settings/network' && request.method === 'POST') {
-        const input = await body(request);
-        if (
-          typeof input.enabled !== 'boolean' ||
-          Object.keys(input).some((key) => key !== 'enabled')
-        )
-          throw new HttpError(400, 'enabled 必须是布尔值，且不能含其他字段');
-        await mutateResources(root, 'global', '联网工具', async () => {
-          networkSettings = await saveNetworkSettings(home, input);
-        });
-        json(response, 200, { ...networkSettings, lastCheck: network.lastCheck });
-        return;
-      }
-      if (url.pathname === '/api/network/check' && request.method === 'POST') {
-        await body(request);
-        json(response, 200, await network.diagnose());
-        return;
-      }
-      if (url.pathname === '/api/settings/budget' && request.method === 'POST') {
-        const input = await body(request);
-        assertModelsIdle();
-        const parsed = budgetLimitsSchema.safeParse(input.budget);
-        if (!parsed.success) throw new HttpError(400, '执行预算参数无效');
-        const reviewBudget = reviewBudgetProfileSchema.safeParse(
-          input.reviewBudget ?? agentSettings.reviewBudget ?? 'standard',
-        );
-        if (!reviewBudget.success) throw new HttpError(400, '审阅预算档位无效');
-        await saveAgentSettings(home, { budget: parsed.data, reviewBudget: reviewBudget.data });
-        agentSettings = { budget: parsed.data, reviewBudget: reviewBudget.data, valid: true };
-        json(response, 200, { budget: parsed.data, reviewBudget: reviewBudget.data });
-        return;
-      }
-      if (url.pathname === '/api/settings' && request.method === 'POST') {
-        const input = await body(request);
-        const catalog = await modelCatalog(modelRuntime, customProviders);
-        const selected = catalog.models.find(
-          (model: any) => model.key === input.model && model.available,
-        );
-        if (typeof input.model !== 'string' || !selected) {
-          json(response, 400, { error: 'model is not available' });
-          return;
-        }
-        if (
-          input.thinkingLevel !== undefined &&
-          (typeof input.thinkingLevel !== 'string' ||
-            !MODEL_THINKING_LEVELS.includes(input.thinkingLevel as ModelThinkingLevel))
-        )
-          throw new HttpError(400, 'invalid thinking level');
-        const level = await updateSettings(() => {
-          const preferred =
-            input.thinkingLevel ??
-            settingsManager.getModelThinkingLevel(selected.provider, selected.id) ??
-            settingsManager.getDefaultThinkingLevel() ??
-            'medium';
-          const effective = preferredThinkingLevel(selected, preferred);
-          settingsManager.setDefaultModelAndProvider(selected.provider, selected.id);
-          if (input.thinkingLevel !== undefined) {
-            settingsManager.setModelThinkingLevel(selected.provider, selected.id, effective);
-            if (selected.reasoning) settingsManager.setDefaultThinkingLevel(effective);
-          }
-          return effective;
-        });
-        json(response, 200, {
-          model: selected.key,
-          thinkingLevel: level,
-          modelThinkingLevels: settingsManager.getAllModelThinkingLevels(),
-        });
-        return;
-      }
       if (url.pathname === '/api/projects' && request.method === 'GET') {
         const items = await webProjects.list();
         json(response, 200, {

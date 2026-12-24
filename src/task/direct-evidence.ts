@@ -224,25 +224,29 @@ export function shouldNudgeDirectEvidence(evidence: DirectTestEvidence): boolean
   );
 }
 
-export function directEvidenceFollowupPrompt(evidence: DirectTestEvidence): string {
+export function directEvidenceFollowupPrompt(
+  evidence: DirectTestEvidence,
+  suggestedCommand?: string,
+): string {
   const affectedLine = evidence.affectedTests.length
     ? `Discovered related test file(s): ${evidence.affectedTests.join(', ')}.`
     : '';
+  const commandLine = suggestedCommand ? `Suggested targeted command: \`${suggestedCommand}\`.` : '';
   if (evidence.status === 'failed_after_edit') {
     return (
       `HOST DIRECT EVIDENCE GATE: Your latest test run after editing ${evidence.editedCodeFiles.join(', ')} FAILED` +
       (evidence.lastFailedCommand ? ` (\`${evidence.lastFailedCommand}\`)` : '') +
-      `. Diagnose and fix the failure, re-run the focused tests to confirm they pass without regressions, and verify against the exact original request before finishing. ${affectedLine}`
+      `. Diagnose and fix the failure, re-run the focused tests to confirm they pass without regressions, and verify against the exact original request before finishing. ${affectedLine} ${commandLine}`
     ).trim();
   }
   if (evidence.status === 'zero_tests_after_edit') {
     return (
       `HOST DIRECT EVIDENCE GATE: Your post-edit test invocation ran 0 tests after editing ${evidence.editedCodeFiles.join(', ')}. ` +
-      `${affectedLine} Run focused existing tests or an in-memory reproduction against the exact original request before finishing. Preserve protected test files.`
+      `${affectedLine} ${commandLine} Run focused existing tests or an in-memory reproduction against the exact original request before finishing. Preserve protected test files.`
     ).trim();
   }
   return (
     `HOST DIRECT EVIDENCE GATE: Code files (${evidence.editedCodeFiles.join(', ')}) were modified with no test execution recorded after the final edit. ` +
-    `${affectedLine} Run the most relevant existing test(s) and verify the exact behavior requested in the original issue (preserve protected test files) before finishing.`
+    `${affectedLine} ${commandLine} Run the most relevant existing test(s) and verify the exact behavior requested in the original issue (preserve protected test files) before finishing.`
   ).trim();
 }

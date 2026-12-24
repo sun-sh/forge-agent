@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { createWriteStream, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ToolDefinition, ToolExecutionContext, ToolExecutionResult } from '../protocol.js';
+import { buildDockerRunArgs, type SandboxConfig } from './sandbox.js';
 
 export interface CommandOutputResult {
   exitCode: number | null;
@@ -65,6 +66,7 @@ export interface ExecuteCommandOptions extends CommandInput {
   outputDir: string;
   outputId: string;
   env?: NodeJS.ProcessEnv;
+  sandbox?: SandboxConfig;
 }
 
 function killTree(child: ReturnType<typeof spawn>): void {
@@ -131,20 +133,27 @@ export async function executeCommand(options: ExecuteCommandOptions): Promise<Co
   let aborted = false;
   let spawnError: Error | undefined;
 
-  const shell =
-    process.platform === 'win32'
+  const useDocker = options.sandbox?.mode === 'docker';
+  const shell = useDocker
+    ? 'docker'
+    : process.platform === 'win32'
       ? (process.env['ComSpec'] ?? 'cmd.exe')
       : (process.env['SHELL'] ?? '/bin/sh');
   // cmd /s strips the outer pair; preserve the command's own quotes verbatim.
-  const args =
-    process.platform === 'win32'
+  const args = useDocker
+    ? buildDockerRunArgs({
+        command: options.command,
+        cwd: options.cwd ?? process.cwd(),
+        config: { ...options.sandbox!, mode: 'docker' },
+      })
+    : process.platform === 'win32'
       ? ['/d', '/s', '/c', '"' + options.command + '"']
       : ['-lc', options.command];
   const child = spawn(shell, args, {
     cwd: options.cwd,
     env: options.env ?? process.env,
     windowsHide: true,
-    windowsVerbatimArguments: process.platform === 'win32',
+    windowsVerbatimArguments: !useDocker && process.platform === 'win32',
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: process.platform !== 'win32',
   });
@@ -188,7 +197,9 @@ export async function executeCommand(options: ExecuteCommandOptions): Promise<Co
       ? 'Command aborted'
       : failure === 'timeout'
         ? `Command timed out after ${options.timeoutMs ?? DEFAULT_TIMEOUT_MS}ms`
-        : spawnError?.message;
+        : useDocker && spawnError
+          ? `Docker sandbox execution failed (fail-closed, not falling back to host): ${spawnError.message}`
+          : spawnError?.message;
   const result: CommandOutputResult = {
     exitCode: spawnError ? null : exitCode,
     stdout: output.toBuffer().toString('utf8'),
