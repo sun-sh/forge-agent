@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import type { ExtensionFactory } from '@earendil-works/pi-coding-agent';
 import type { BudgetRuntime } from '../task/budget.js';
 import type { TaskController } from '../task/controller.js';
@@ -8,9 +9,119 @@ import {
 } from '../task/direct-evidence.js';
 import type { InspectReadGuard } from '../task/inspect-guard.js';
 import type { TaskProgress } from '../task/progress.js';
+import { classifyCommandReceipt } from '../task/review-evidence.js';
 import { buildAffectedTestCommand } from '../verification/auto-verify.js';
 import { diagnoseEditedFile } from '../verification/edit-diagnostics.js';
-import { discoverAffectedTests } from '../verification/test-discovery.js';
+import { captureWorkspace } from '../verification/evidence.js';
+import { discoverAffectedTests, isCodeFilePath } from '../verification/test-discovery.js';
+
+export interface DirectEvidenceTracker {
+  taskId?: string;
+  initialDigest?: string;
+  lastPassObserved: boolean;
+  lastPassDigest?: string;
+  anyShellRan: boolean;
+  shellRanAfterLastPass: boolean;
+}
+
+export function createDirectEvidenceTracker(): DirectEvidenceTracker {
+  return {
+    lastPassObserved: false,
+    anyShellRan: false,
+    shellRanAfterLastPass: false,
+  };
+}
+
+export function resetDirectEvidenceTracker(
+  tracker: DirectEvidenceTracker,
+  taskId?: string,
+): void {
+  tracker.taskId = taskId;
+  tracker.initialDigest = undefined;
+  tracker.lastPassObserved = false;
+  tracker.lastPassDigest = undefined;
+  tracker.anyShellRan = false;
+  tracker.shellRanAfterLastPass = false;
+}
+
+function listGitDirtyCodePaths(project: string): Promise<string[]> {
+  return new Promise((resolve) => {
+    execFile(
+      'git',
+      [
+        '--no-pager',
+        '--no-optional-locks',
+        '-c',
+        'core.hooksPath=',
+        '-c',
+        'core.fsmonitor=false',
+        'status',
+        '--porcelain',
+        '-z',
+        '--untracked-files=normal',
+      ],
+      {
+        cwd: project,
+        windowsHide: true,
+        encoding: 'utf8',
+        timeout: 5_000,
+        maxBuffer: 2_000_000,
+        env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_LITERAL_PATHSPECS: '1' },
+      },
+      (error, stdout) => {
+        if (error || !stdout) {
+          resolve([]);
+          return;
+        }
+        const entries = stdout.split('\0').filter(Boolean);
+        const paths: string[] = [];
+        for (let i = 0; i < entries.length; i++) {
+          const item = entries[i]!;
+          if (item.length < 4) continue;
+          const status = item.slice(0, 2);
+          const rel = item.slice(3).replaceAll('\\', '/').replace(/^\.\//, '');
+          if (rel && isCodeFilePath(rel)) paths.push(rel);
+          if (status[0] === 'R' || status[0] === 'C') i++;
+        }
+        resolve([...new Set(paths)].slice(0, 50));
+      },
+    );
+  });
+}
+
+export async function evaluateDirectWorkspaceFreshness(
+  project: string,
+  tracker?: DirectEvidenceTracker,
+): Promise<{ staleAfterLastPass: boolean; shellEditedCodePaths: string[] }> {
+  if (!tracker) return { staleAfterLastPass: false, shellEditedCodePaths: [] };
+  if (!tracker.lastPassObserved && !tracker.anyShellRan) {
+    return { staleAfterLastPass: false, shellEditedCodePaths: [] };
+  }
+  const current = await captureWorkspace(project).catch(() => undefined);
+  const currentDigest = current?.digest;
+  let staleAfterLastPass = false;
+  if (tracker.lastPassObserved) {
+    if (tracker.lastPassDigest && currentDigest) {
+      staleAfterLastPass = currentDigest !== tracker.lastPassDigest;
+    } else if (tracker.shellRanAfterLastPass) {
+      staleAfterLastPass = true;
+    }
+  }
+  const workspaceChangedSinceStart =
+    tracker.anyShellRan &&
+    (!tracker.initialDigest || !currentDigest || currentDigest !== tracker.initialDigest);
+  const shellEditedCodePaths = workspaceChangedSinceStart
+    ? await listGitDirtyCodePaths(project)
+    : [];
+  return { staleAfterLastPass, shellEditedCodePaths };
+}
+
+function extractResultText(content: ReadonlyArray<{ type: string; text?: string }>): string {
+  return content
+    .map((part) => (part.type === 'text' && typeof part.text === 'string' ? part.text : ''))
+    .filter(Boolean)
+    .join('\n');
+}
 
 export interface DirectEvidenceExtensionDeps {
   project: string;
@@ -28,6 +139,7 @@ export interface DirectEvidenceExtensionDeps {
     data?: unknown;
     message?: unknown;
   }>;
+  getTracker: () => DirectEvidenceTracker;
 }
 
 /**
@@ -49,29 +161,92 @@ export function createDirectEvidenceExtension(deps: DirectEvidenceExtensionDeps)
           .map((tool) => tool.name),
       );
 
-    pi.on('tool_result', async (event) => {
+    pi.on('before_agent_start', async () => {
       if (
         !deps.isRunning() ||
+        deps.isControllerActive() ||
         !deps.isAgentMode() ||
-        !deps.isTrusted() ||
-        event.isError ||
-        (event.toolName !== 'write' && event.toolName !== 'edit')
+        !deps.isDirectWorkflow() ||
+        !deps.isTrusted()
       )
         return;
-      const input = event.input as Record<string, unknown> | undefined;
-      const targetPath = typeof input?.['path'] === 'string' ? input['path'] : undefined;
-      if (!targetPath) return;
-      const diag = await diagnoseEditedFile(deps.project, targetPath);
-      if (diag.ok || !diag.message) return;
-      return {
-        content: [
-          ...event.content,
-          {
-            type: 'text' as const,
-            text: `\n[Forge edit diagnostic (${diag.kind ?? 'syntax'}) — syntax error detected immediately after edit]\n${diag.message}`,
-          },
-        ],
-      };
+      const tracker = deps.getTracker();
+      const taskId = deps.getTask()?.id;
+      if (tracker.taskId !== taskId) {
+        resetDirectEvidenceTracker(tracker, taskId);
+      }
+      if (!tracker.initialDigest) {
+        const stamp = await captureWorkspace(deps.project).catch(() => undefined);
+        tracker.initialDigest = stamp?.digest;
+      }
+    });
+
+    pi.on('tool_result', async (event) => {
+      if (!deps.isRunning() || !deps.isAgentMode() || !deps.isTrusted()) return;
+
+      const tracker = deps.getTracker();
+      const isDirectActive = !deps.isControllerActive() && deps.isDirectWorkflow();
+
+      if (event.toolName === 'write' || event.toolName === 'edit') {
+        if (event.isError) return;
+        if (isDirectActive) {
+          tracker.lastPassObserved = false;
+          tracker.lastPassDigest = undefined;
+          tracker.shellRanAfterLastPass = false;
+        }
+        const input = event.input as Record<string, unknown> | undefined;
+        const targetPath = typeof input?.['path'] === 'string' ? input['path'] : undefined;
+        if (!targetPath) return;
+        const diag = await diagnoseEditedFile(deps.project, targetPath);
+        if (diag.ok || !diag.message) return;
+        return {
+          content: [
+            ...event.content,
+            {
+              type: 'text' as const,
+              text: `\n[Forge edit diagnostic (${diag.kind ?? 'syntax'}) — syntax error detected immediately after edit]\n${diag.message}`,
+            },
+          ],
+        };
+      }
+
+      if (!isDirectActive) return;
+
+      const builtins = shellTools();
+      if (event.toolName === 'run_affected_tests') {
+        const text = extractResultText(
+          event.content as ReadonlyArray<{ type: string; text?: string }>,
+        );
+        const skipped =
+          /No matching repository test files|no supported test runner/i.test(text);
+        if (!skipped && !event.isError) {
+          const stamp = await captureWorkspace(deps.project).catch(() => undefined);
+          tracker.lastPassObserved = true;
+          tracker.lastPassDigest = stamp?.digest;
+          tracker.shellRanAfterLastPass = false;
+        }
+        return;
+      }
+
+      if (builtins.has(event.toolName)) {
+        tracker.anyShellRan = true;
+        const input = event.input as Record<string, unknown> | undefined;
+        const command = typeof input?.['command'] === 'string' ? input['command'].trim() : '';
+        const text = extractResultText(
+          event.content as ReadonlyArray<{ type: string; text?: string }>,
+        );
+        const classification = command
+          ? classifyCommandReceipt(command, text, Boolean(event.isError))
+          : { kind: 'command' as const, outcome: 'unknown' as const };
+        if (classification.kind === 'test' && classification.outcome === 'passed') {
+          const stamp = await captureWorkspace(deps.project).catch(() => undefined);
+          tracker.lastPassObserved = true;
+          tracker.lastPassDigest = stamp?.digest;
+          tracker.shellRanAfterLastPass = false;
+        } else if (tracker.lastPassObserved && classification.kind !== 'test') {
+          tracker.shellRanAfterLastPass = true;
+        }
+      }
     });
 
     pi.on('agent_before_settle', async (event) => {
@@ -94,15 +269,15 @@ export function createDirectEvidenceExtension(deps: DirectEvidenceExtensionDeps)
         return;
       const builtins = shellTools();
       const entries = deps.getBranch();
-      const extraPaths = (direct.artifacts ?? []).map((item) => item.path);
-      const initial = evaluateDirectEvidence(
-        entries,
-        direct.id,
-        builtins,
-        [],
-        extraPaths,
-        deps.project,
-      );
+      const freshness = await evaluateDirectWorkspaceFreshness(deps.project, deps.getTracker());
+      const extraPaths = [
+        ...(direct.artifacts ?? []).map((item) => item.path),
+        ...freshness.shellEditedCodePaths,
+      ];
+      const initial = evaluateDirectEvidence(entries, direct.id, builtins, [], extraPaths, {
+        projectRoot: deps.project,
+        staleAfterLastPass: freshness.staleAfterLastPass,
+      });
       if (!initial.editedCodeFiles.length) return;
       const affected = await discoverAffectedTests(deps.project, initial.editedCodeFiles);
       const evidence = evaluateDirectEvidence(
@@ -111,7 +286,10 @@ export function createDirectEvidenceExtension(deps: DirectEvidenceExtensionDeps)
         builtins,
         affected,
         initial.editedCodeFiles,
-        deps.project,
+        {
+          projectRoot: deps.project,
+          staleAfterLastPass: freshness.staleAfterLastPass,
+        },
       );
       if (!shouldNudgeDirectEvidence(evidence)) return;
       deps.markNudged();

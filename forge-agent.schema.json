@@ -43,6 +43,26 @@
       "maxItems": 200,
       "description": "Literal project-relative files or directories that must remain unchanged from the execution's initial content. No globs, parent traversal, drive paths, links or .git metadata.",
       "items": { "type": "string", "minLength": 1, "maxLength": 4096 }
+    },
+    "sandbox": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Optional Docker container isolation for Forge-executed verification and bounded terminal commands (does not wrap built-in Pi shell tools).",
+      "properties": {
+        "mode": { "type": "string", "enum": ["host", "docker"], "default": "host" },
+        "image": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._/:@-]*$",
+          "default": "node:22-bookworm-slim"
+        },
+        "network": { "type": "string", "enum": ["none", "bridge"], "default": "none" },
+        "memoryMb": { "type": "integer", "minimum": 128, "maximum": 32768, "default": 2048 },
+        "cpus": { "type": "number", "minimum": 0.25, "maximum": 16, "default": 2 },
+        "pidsLimit": { "type": "integer", "minimum": 32, "maximum": 4096, "default": 256 },
+        "readOnlyRoot": { "type": "boolean", "default": true }
+      }
     }
   }
 }

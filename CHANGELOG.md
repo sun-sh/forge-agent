@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+## 0.3.2 — 2026-12-25
+
+- Fix order-dependent `DirectEvidenceGate` false passes (`src/task/direct-evidence.ts`): retain unresolved test failures across subsequent unrelated passes, unknown outputs, or zero-test runs until the failing target or a broader suite passes.
+- Invalidate stale Direct passing tests when shell commands modify workspace code after the last passing test (`src/web/session-extensions.ts`, `src/web/server.ts`), including shell-only edits without built-in `write`/`edit` calls.
+- Fix TAP skipped-only false passes (`# tests 1 / # pass 0 / # fail 0 / # skipped 1`) and add Node 22/24 default spec-reporter (`ℹ tests / ℹ pass / ℹ fail / ℹ skipped`) recognition in `src/task/review-evidence.ts`.
+- Fix silent false-green `web-ui-smoke` workflow (`set -o pipefail` + explicit `result.json` `passed === true` check) and post-navigation DOM readiness waits in `scripts/check-web-ui.mjs`.
+- Add `sandbox` configuration schema to `forge-agent.schema.json`, clarify control-arm naming (`Forge without Direct extensions`, historical arm id `bare-pi`), and align even-sample median computation in `scripts/swebench-protocol.mjs`.
+
+## 0.3.1 — 2026-12-24
+
+- Remove always-on Direct `git log` discipline prompt bloat and make `run_affected_tests` opt-in while keeping event-driven edit diagnostics and `DirectEvidenceGate` active (`−37.3%` total request tokens and `−21.8%` P50 latency on the 3-repo SWE-bench comparison).
+- Add Django `tests/runtests.py`, `unittest` fallback, `unittest_*.py` test discovery, `25,000`-file bounded discovery walk with subsystem prioritization, `projectRoot`-relative edit path normalization, and Git-tracked test symlink handling in `scripts/swebench-agent.mjs`.
+- Record full Forge Direct vs disabled-Direct-extension comparison in `docs/evaluations/direct-vs-bare-pi-2026-12-24.md` and synchronize `README.en.md`.
+
+## 0.3.0 — 2026-12-24
+
+- Add `InspectReadGuard` (`src/task/inspect-guard.ts`, cutting `planned` total tokens by `61.6%` on unseen repos), zero-side-effect edit-time syntax diagnostics (`src/verification/edit-diagnostics.ts`), zero-config affected test discovery (`src/verification/test-discovery.ts`, `src/verification/auto-verify.ts`), `DirectEvidenceGate`, and optional Docker container sandbox (`src/tools/sandbox.ts`).
+- Split `src/web/server.ts` routes and extensions (`routes-auth.ts`, `routes-workspace.ts`, `routes-extensions.ts`, `routes-settings.ts`, `session-extensions.ts`) and add dedicated `web-ui-smoke` browser CI workflow.
+
 ## 0.2.2 — 2026-12-23
 
 - Extract Web HTTP utilities (`src/web/http.ts`) and model catalog/trust helpers (`src/web/model-catalog.ts`) out of `src/web/server.ts`, with unit tests in `tests/web-http.test.ts`.

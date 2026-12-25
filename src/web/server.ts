@@ -89,7 +89,14 @@ import { reviewCommandEvidence } from '../task/review-evidence.js';
 import { evaluateDirectEvidence } from '../task/direct-evidence.js';
 import { InspectReadGuard } from '../task/inspect-guard.js';
 import { discoverAffectedTests } from '../verification/test-discovery.js';
-import { createBudgetGuardExtension, createDirectEvidenceExtension } from './session-extensions.js';
+import {
+  createBudgetGuardExtension,
+  createDirectEvidenceExtension,
+  createDirectEvidenceTracker,
+  evaluateDirectWorkspaceFreshness,
+  resetDirectEvidenceTracker,
+  type DirectEvidenceTracker,
+} from './session-extensions.js';
 import { handleExtensionsRoute } from './routes-extensions.js';
 import { handleSettingsRoute } from './routes-settings.js';
 import { finalizeExecution, pendingExecutionState } from '../task/lifecycle.js';
@@ -218,6 +225,7 @@ interface SessionState {
   progress?: TaskProgress;
   inspectGuard?: InspectReadGuard;
   directEvidenceNudged?: boolean;
+  directEvidenceTracker?: DirectEvidenceTracker;
 }
 const MAX_DIRECTORY_ENTRIES = 500;
 const MAX_SESSION_EVENTS = 500;
@@ -965,6 +973,10 @@ export async function startWebConsole(
                   },
                   getTask: () => session.controller.state,
                   getBranch: () => session.manager.getBranch(),
+                  getTracker: () => {
+                    session.directEvidenceTracker ??= createDirectEvidenceTracker();
+                    return session.directEvidenceTracker;
+                  },
                 }),
               },
             ]),
@@ -1466,19 +1478,20 @@ export async function startWebConsole(
           )
           .map((tool) => tool.name),
       );
+      const freshness = await evaluateDirectWorkspaceFreshness(
+        session.project,
+        session.directEvidenceTracker,
+      );
       const extraPaths = [
         ...(task.artifacts ?? []).map((item) => item.path),
         ...(task.changes?.files.filter((file) => file.observed).map((file) => file.path) ?? []),
+        ...freshness.shellEditedCodePaths,
       ];
       const entries = session.manager.getBranch();
-      const initial = evaluateDirectEvidence(
-        entries,
-        task.id,
-        shellTools,
-        [],
-        extraPaths,
-        session.project,
-      );
+      const initial = evaluateDirectEvidence(entries, task.id, shellTools, [], extraPaths, {
+        projectRoot: session.project,
+        staleAfterLastPass: freshness.staleAfterLastPass,
+      });
       const affected = initial.editedCodeFiles.length
         ? await discoverAffectedTests(session.project, initial.editedCodeFiles)
         : [];
@@ -1488,7 +1501,10 @@ export async function startWebConsole(
         shellTools,
         affected,
         initial.editedCodeFiles,
-        session.project,
+        {
+          projectRoot: session.project,
+          staleAfterLastPass: freshness.staleAfterLastPass,
+        },
       );
     }
   }
@@ -1637,6 +1653,8 @@ export async function startWebConsole(
       session.progress?.begin(workflow !== 'planned');
       session.inspectGuard?.reset();
       session.directEvidenceNudged = false;
+      session.directEvidenceTracker ??= createDirectEvidenceTracker();
+      resetDirectEvidenceTracker(session.directEvidenceTracker, directTask?.id);
       const work = async () => {
         if (workflow !== 'planned') {
           runBudget.start();

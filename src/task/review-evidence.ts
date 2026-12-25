@@ -72,35 +72,63 @@ export function classifyCommandReceipt(
   // Navigation hints only. Preserve the original output even when a runner's
   // summary is unfamiliar; an error word in a test name is not a failed test.
   const plain = output.replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, '');
+  const nodeTestsMatch = plain.match(/^(?:#|ℹ)\s*tests\s+(\d+)\b/im);
+  const nodePassMatch = plain.match(/^(?:#|ℹ)\s*pass\s+(\d+)\b/im);
+  const nodeFailMatch = plain.match(/^(?:#|ℹ)\s*fail\s+(\d+)\b/im);
+  const nodeCancelledMatch = plain.match(/^(?:#|ℹ)\s*cancelled\s+(\d+)\b/im);
+  const nodeTests = nodeTestsMatch ? Number(nodeTestsMatch[1]) : undefined;
+  const nodePass = nodePassMatch ? Number(nodePassMatch[1]) : undefined;
+  const nodeFail = nodeFailMatch ? Number(nodeFailMatch[1]) : undefined;
+  const nodeCancelled = nodeCancelledMatch ? Number(nodeCancelledMatch[1]) : 0;
+  const hasNodeSummary = nodeTests !== undefined || nodePass !== undefined || nodeFail !== undefined;
+
   const test =
     /(?:\b(?:pytest|py\.test|unittest|vitest|jest|mocha|tox)\b|\bruntests\.py\b|\bmanage\.py\s+test\b|\b(?:npm|pnpm|yarn|bun|go|cargo)\s+(?:run\s+)?test\b|\bnode\b[^\n]*\s--test\b|\bbin[\\/]test\b)/i.test(
       command,
     ) ||
-    /\b\d+\s+passed\b|\bno tests? (?:ran|collected|found)\b|^Ran\s+\d+\s+tests?\b|^# tests\s+\d+\b/im.test(
-      plain,
-    );
+    hasNodeSummary ||
+    /\b\d+\s+passed\b|\bno tests? (?:ran|collected|found)\b|^Ran\s+\d+\s+tests?\b/im.test(plain);
   const kind = test ? 'test' : 'command';
   // Test runners commonly report expected failures separately. They are
   // evidence about the suite, but not a failed command unless the runner
   // itself reports a non-zero failure/error count.
   const observed = plain.replace(/\bexpected\s+(?:failures?|errors?)\s*(?:[=:]\s*|\s+)\d+\b/gi, '');
   const failed =
-    /\b[1-9]\d*\s+(?:failed|failures?|errors?)\b|^(?:FAILED|FAILURES|ERRORS)(?:\s|:|$)|^# fail\s+[1-9]\d*\b|\b(?:failures|errors)\s*[=:]\s*[1-9]\d*\b|^Traceback \(most recent call last\):|\b(?:ModuleNotFoundError|ImportError):|\bNo module named\b|\b(?:command exited|exit(?:ed)?\s+(?:with\s+)?(?:code\s+)?)\s*[1-9]\d*\b/im.test(
+    (nodeFail !== undefined && nodeFail > 0) ||
+    nodeCancelled > 0 ||
+    /\b[1-9]\d*\s+(?:failed|failures?|errors?)\b|^(?:FAILED|FAILURES|ERRORS)(?:\s|:|$)|^(?:#|ℹ)\s*fail\s+[1-9]\d*\b|\b(?:failures|errors)\s*[=:]\s*[1-9]\d*\b|^Traceback \(most recent call last\):|\b(?:ModuleNotFoundError|ImportError):|\bNo module named\b|\b(?:command exited|exit(?:ed)?\s+(?:with\s+)?(?:code\s+)?)\s*[1-9]\d*\b/im.test(
       observed,
     );
   if (toolError || failed) return { kind, outcome: 'failed' };
+
+  const hasPositivePassedCount = /\b[1-9]\d*\s+passed\b/i.test(plain);
+  const unittestRanMatch = plain.match(/^Ran\s+(\d+)\s+tests?\b/im);
+  const unittestSkippedMatch = plain.match(/^OK\s*\([^)]*skipped=(\d+)/im);
+  const unittestAllSkipped =
+    Boolean(unittestRanMatch && unittestSkippedMatch) &&
+    Number(unittestRanMatch![1]) > 0 &&
+    Number(unittestSkippedMatch![1]) >= Number(unittestRanMatch![1]);
+
   if (
     test &&
-    /\bno tests? (?:ran|collected|found)\b|\bcollected\s+0\s+(?:items?|tests?)\b|^Ran\s+0\s+tests?\b|^# tests\s+0\b|^\s*(?:=+\s*)?0 passed\s*(?:=+)?\s*$/im.test(
-      plain,
-    )
+    (nodeTests === 0 ||
+      (nodePass !== undefined && nodePass === 0 && (nodeFail ?? 0) === 0) ||
+      unittestAllSkipped ||
+      (!hasPositivePassedCount &&
+        /^\s*=*\s*\d+\s+skipped(?:\s+in\s+[\d.]+s)?\s*=*\s*$/im.test(plain)) ||
+      /\bno tests? (?:ran|collected|found)\b|\bcollected\s+0\s+(?:items?|tests?)\b|^Ran\s+0\s+tests?\b|^\s*(?:=+\s*)?0 passed\s*(?:=+)?\s*$/im.test(
+        plain,
+      ))
   )
     return { kind, outcome: 'zero_tests' };
   if (
     test &&
-    (/\b[1-9]\d*\s+passed\b/i.test(plain) ||
-      (/^Ran\s+[1-9]\d*\s+tests?\b/im.test(plain) && /^OK(?:\s|$)/m.test(plain)) ||
-      (/^# tests\s+[1-9]\d*\b/m.test(plain) && /^# fail\s+0\b/m.test(plain)))
+    (hasPositivePassedCount ||
+      (unittestRanMatch &&
+        Number(unittestRanMatch[1]) > 0 &&
+        !unittestAllSkipped &&
+        /^OK(?:\s|$)/m.test(plain)) ||
+      (nodePass !== undefined && nodePass > 0 && (nodeFail ?? 0) === 0 && nodeCancelled === 0))
   )
     return { kind, outcome: 'passed' };
   return { kind, outcome: 'unknown' };

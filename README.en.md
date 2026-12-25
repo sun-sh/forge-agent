@@ -24,7 +24,7 @@ Forge is built on **Pi Coding Agent 1.4.0**, which owns model and tool turns. Fo
 | **Task state machine & recovery** | Forge | `src/task/controller.ts`, checkpoints, output-limit continuation, and restart recovery without replaying side effects |
 | **MCP protocol ecosystem** | Forge + Pi | `src/web/mcp.ts`: stdio + Streamable HTTP, OAuth PKCE, `Codemode / Deferred / Direct / Hidden` exposure modes, and idle reconnection |
 | **Skills & slash commands** | Forge + Pi | 11 built-in slash commands plus project skill/template discovery, local directory import, preview, toggle, and hot reload (`src/web/skills.ts`) |
-| **Lifecycle extensions & zero-config test gate** | Forge + Pi | Wired via Pi `ExtensionFactory`: strict `forge-agent.json` verification, shell timeouts, zero-config affected test discovery & log summarization (`src/verification/test-discovery.ts`, `src/verification/auto-verify.ts`), and a zero-overhead post-edit test evidence gate for default `direct` tasks (`src/task/direct-evidence.ts`) |
+| **Lifecycle extensions & zero-config test gate** | Forge + Pi | Wired via Pi `ExtensionFactory`: strict `forge-agent.json` verification, shell timeouts, zero-config affected test discovery & log summarization (`src/verification/test-discovery.ts`, `src/verification/auto-verify.ts`), and an on-demand post-edit test evidence gate for default `direct` tasks (`src/task/direct-evidence.ts`, no always-on discipline prompt) |
 | **Security boundaries & TOCTOU-resistant protection** | Forge | `src/verification/protected.ts` ancestor `lstat` + `realpath` + `ino/mtime/size` checks, project trust, read-only Plan/Ask modes, token + HttpOnly cookie gateway auth, and DNS IP pinning against SSRF (`src/web/network.ts`) |
 | **Compaction, read-paging guard & 5-dimension budgets** | Pi + Forge | Automatic/manual/cancellable compaction; `src/task/inspect-guard.ts` bounds whole-file read paging during inspect; duration, turn, tool-call, output-token, and USD cost limits (`src/task/budget.ts`) |
 | **3-tier cross-session memory** | Forge | `src/web/memory.ts`: `global / project / session` layers, 4 item kinds, provenance tracking, review queue, plus on-demand same-project session references (`src/web/conversations.ts`) |
@@ -114,7 +114,7 @@ Create `forge-agent.json` in the target project root; YAML is also supported:
 }
 ```
 
-Only `verify`, `verifyRetries`, and `protect` are accepted (unknown fields fail). Commands require project trust, and failure output returns verbatim to the model. `protect` accepts literal project-relative paths; pre-existing dirty edits form the baseline, and changes or incomplete observations block delivery. See the [schema](forge-agent.schema.json) and [user guide](docs/usage.en.md).
+Only `verify`, `verifyRetries`, `protect`, and optional `sandbox` are accepted (unknown fields fail). Commands require project trust, and failure output returns verbatim to the model. `protect` accepts literal project-relative paths; pre-existing dirty edits form the baseline, and changes or incomplete observations block delivery. `sandbox` applies to Forge-executed verification and bounded terminal commands (not built-in Pi shell tools). See the [schema](forge-agent.schema.json) and [user guide](docs/usage.en.md).
 
 ## Long tasks and local data
 
@@ -126,20 +126,20 @@ Data defaults to `~/.forge-agent` (`FORGE_AGENT_HOME` and legacy `PFORGE_HOME` /
 
 To avoid conflating older commits or mock unit tests with current live-model repair accuracy, evidence is strictly separated into three tiers:
 
-### 1. Current-version (`v0.3.1` / `a3a66a6`) deterministic engineering checks (no LLM)
-- `npm run check` (4-matrix CI: Ubuntu/Windows × Node 22/24): **68 test files / 1,020 tests** covering edit-time syntax diagnostics, zero-config affected test discovery (including Django `runtests.py` and `unittest_*.py`), `DirectEvidenceGate`, optional Docker sandbox, TOCTOU-resistant protected paths, task recovery, fault injection, and clean tarball packaging.
-- `web-ui-smoke`: dedicated headless browser workflow verifying Web workspace startup, auth, sessions, and rendering.
+### 1. Current-version (`v0.3.2`) deterministic engineering checks (no LLM)
+- `npm run check` (4-matrix CI: Ubuntu/Windows × Node 22/24): **68 test files / Ubuntu 1,026 · Windows 1,029 tests** covering edit-time syntax diagnostics, order-invariant `DirectEvidenceGate` and post-pass shell-edit staleness detection, TAP/Node 24 test output parsing, zero-config affected test discovery (including Django `runtests.py` and `unittest_*.py`), optional Docker sandbox, TOCTOU-resistant protected paths, task recovery, fault injection, and clean tarball packaging.
+- `web-ui-smoke`: dedicated headless browser workflow (enforcing `pipefail` and `result.json.passed === true`) verifying Web workspace startup, auth, sessions, and rendering.
 
-### 2. Current-version (`a3a66a6`) controlled live comparison: Forge Direct vs Bare Pi
-On **3 validated fresh unseen repositories** (`mwaskom__seaborn-3010`, `pylint-dev__pylint-7080`, `django__django-17087`; `gpt-6.2-sol` / `openai-responses` / `medium` / `repeat=2`, 0 infrastructure failures), we compared **Forge Direct** against **Bare Pi** (`evaluation.barePi = true`, identical budget and official Docker grading; see the [full comparison report](docs/evaluations/direct-vs-bare-pi-2026-12-24.md)):
+### 2. Controlled live comparison (`a3a66a6` / `063fe73`): Forge Direct vs Forge without Direct extensions
+On **3 validated fresh unseen repositories** (`mwaskom__seaborn-3010`, `pylint-dev__pylint-7080`, `django__django-17087`; `gpt-6.2-sol` / `openai-responses` / `medium` / `repeat=2`, 0 infrastructure failures), we compared **Forge Direct** against **Forge without Direct extensions** (historical arm id `bare-pi`, running inside the same Forge Web host, protected-path checks, and budgets with Direct extensions disabled; see the [full comparison report](docs/evaluations/direct-vs-bare-pi-2026-12-24.md)):
 
 | Arm | Commit | Officially resolved | False completion | `PASS_TO_PASS` regressions | Infra failures | Total tokens | P50 latency |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Forge Direct (before prompt/tool cleanup) | `063fe73` | 4 / 6 | 2 | 0 | 0 | 3.16M | 158.0 s |
-| **Forge Direct (lean guardrails)** | **`a3a66a6`** | **4 / 6** | **2** | **0** | **0** | **1.98M (−37.3%)** | **123.6 s (−21.8%)** |
-| Bare Pi (control) | `063fe73` | 4 / 6 | 2 | 0 | 0 | 1.51M | 95.6 s |
+| **Forge Direct (no always-on discipline prompt)** | **`a3a66a6`** | **4 / 6** | **2** | **0** | **0** | **1.98M (−37.3%)** | **123.6 s (−21.8%)** |
+| Forge without Direct extensions (historical id `bare-pi`) | `063fe73` | 4 / 6 | 2 | 0 | 0 | 1.51M | 95.6 s |
 
-**Takeaway**: Trace inspection exposed 3 engineering bugs (fixed in `063fe73`) plus an always-on `git log` prompt and default `run_affected_tests` tool that caused 2.09× token overhead. Removing that always-on bloat (`a3a66a6`) cut Forge Direct tokens by **−37.3%** and P50 latency by **−21.8%** with 0 false nudges and 0 regressions. Resolution stayed tied with Bare Pi (**4/6** each), confirming that Forge's proven value over bare Pi is **host execution governance and fail-closed guardrails**, not an inflated base-model repair claim.
+**Takeaway**: Trace inspection exposed 3 engineering bugs (fixed in `063fe73`) plus an always-on `git log` prompt and default `run_affected_tests` tool. Removing that always-on bloat (`a3a66a6`) cut Forge Direct request tokens by **−37.3%** and P50 latency by **−21.8%** with 0 false nudges and 0 regressions (`v0.3.2` subsequently hardened `DirectEvidenceGate` order invariance, shell-edit staleness, TAP/Node 24 parsing, and `web-ui-smoke` CI without re-running paid LLM evals). Resolution stayed tied (**4/6** each), and `a3a66a6` still used +31.1% more request tokens than the disabled-extension arm (95.7% of the delta was cache reads; provider pricing unknown). Forge's proven value is **host execution governance and fail-closed guardrails**, not an inflated base-model repair claim.
 
 ### 3. Historical live-model baselines (bound to their recorded commits)
 
@@ -166,6 +166,6 @@ npm run pack:check
 npm run eval:smoke -- --workflow ablation
 ```
 
-[GitHub v0.3.1](https://github.com/sun-sh/forge-agent/releases/tag/v0.3.1) provides an installable tarball and SHA-256. Download and verify it, run `npm install -g ./forge-agent-0.3.1.tgz`, then `forge-agent web`. npm registry publication and desktop installers are not released; see [operations](docs/operations.md). Sanitized reproduction cases and [contributions](CONTRIBUTING.md) are welcome.
+[GitHub v0.3.2](https://github.com/sun-sh/forge-agent/releases/tag/v0.3.2) provides an installable tarball and SHA-256. Download and verify it, run `npm install -g ./forge-agent-0.3.2.tgz`, then `forge-agent web`. npm registry publication and desktop installers are not released; see [operations](docs/operations.md). Sanitized reproduction cases and [contributions](CONTRIBUTING.md) are welcome.
 
 [MIT License](LICENSE). Thanks to [Pi](https://github.com/earendil-works/pi) and the project's open-source dependencies.

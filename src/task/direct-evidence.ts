@@ -29,10 +29,57 @@ export const directTestEvidenceSchema = z
     zeroTestsAfterEdit: z.number().int().min(0).max(500),
     lastTestOutcome: z.enum(['passed', 'failed', 'zero_tests', 'unknown']).optional(),
     lastFailedCommand: z.string().max(400).optional(),
+    unresolvedFailedCommands: z.array(z.string().max(400)).max(12).optional(),
+    staleAfterPass: z.boolean().optional(),
   })
   .strict();
 
 export type DirectTestEvidence = z.infer<typeof directTestEvidenceSchema>;
+
+export interface EvaluateDirectEvidenceOptions {
+  projectRoot?: string;
+  staleAfterLastPass?: boolean;
+}
+
+function normalizeTestCommandKey(command: string): {
+  key: string;
+  family: string;
+  broad: boolean;
+} {
+  const tokens = command.trim().split(/\s+/).filter(Boolean);
+  const kept: string[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i]!;
+    if (
+      /^--(?:test-reporter|reporter|color)=/i.test(token) ||
+      /^(?:-q|--quiet|-v|--verbose|--no-color|--color)$/i.test(token)
+    ) {
+      continue;
+    }
+    if (/^(?:--test-reporter|--reporter|--verbosity)$/i.test(token)) {
+      i++;
+      continue;
+    }
+    kept.push(token);
+  }
+  const key = kept.join(' ').toLowerCase();
+  let family = 'generic';
+  if (/\b(?:pytest|py\.test)\b/.test(key)) family = 'pytest';
+  else if (/\bruntests\.py\b|\bmanage\.py\s+test\b/.test(key)) family = 'django-test';
+  else if (/\bunittest\b/.test(key)) family = 'unittest';
+  else if (/\bnode\b.*\s--test\b/.test(key)) family = 'node-test';
+  else if (/\bvitest\b/.test(key)) family = 'vitest';
+  else if (/\bjest\b/.test(key)) family = 'jest';
+  else if (/\bgo\s+test\b/.test(key)) family = 'go-test';
+  else if (/\bcargo\s+test\b/.test(key)) family = 'cargo-test';
+  else if (/\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?test\b/.test(key)) family = 'package-test';
+
+  const broad =
+    /^(?:(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?test|npx\s+(?:vitest\s+run|jest)|(?:python3?\s+-m\s+)?(?:pytest|unittest)|node\s+--test|go\s+test\s+\.\/\.\.\.|cargo\s+test)$/.test(
+      key,
+    );
+  return { key, family, broad };
+}
 
 function extractText(content: unknown): string {
   if (typeof content === 'string') return content;
@@ -81,8 +128,16 @@ export function evaluateDirectEvidence(
   builtinShellTools: ReadonlySet<string>,
   affectedTests: ReadonlyArray<string> = [],
   extraEditedFiles: ReadonlyArray<string> = [],
-  projectRoot?: string,
+  projectRootOrOptions?: string | EvaluateDirectEvidenceOptions,
 ): DirectTestEvidence {
+  const projectRoot =
+    typeof projectRootOrOptions === 'string'
+      ? projectRootOrOptions
+      : projectRootOrOptions?.projectRoot;
+  const staleAfterLastPass =
+    typeof projectRootOrOptions === 'object' && projectRootOrOptions !== null
+      ? Boolean(projectRootOrOptions.staleAfterLastPass)
+      : false;
   // Slice entries belonging to this task (after its first pforge.task entry).
   let startIndex = -1;
   for (let i = 0; i < entries.length; i++) {
@@ -203,28 +258,50 @@ export function evaluateDirectEvidence(
   let zeroTestsAfterEdit = 0;
   let lastTestOutcome: DirectTestEvidence['lastTestOutcome'];
   let lastFailedCommand: string | undefined;
+  const unresolvedFailures = new Map<string, { command: string; family: string }>();
 
   for (const run of postEditShells) {
     if (run.classification.kind !== 'test') continue;
     testRunsAfterEdit++;
     lastTestOutcome = run.classification.outcome;
-    if (run.classification.outcome === 'passed') passedTestsAfterEdit++;
-    else if (run.classification.outcome === 'failed') {
+    const normalized = normalizeTestCommandKey(run.command);
+    if (run.classification.outcome === 'passed') {
+      passedTestsAfterEdit++;
+      if (unresolvedFailures.has(normalized.key)) {
+        unresolvedFailures.delete(normalized.key);
+      } else if (normalized.broad) {
+        for (const [k, info] of unresolvedFailures) {
+          if (normalized.family === 'package-test' || info.family === normalized.family) {
+            unresolvedFailures.delete(k);
+          }
+        }
+      }
+    } else if (run.classification.outcome === 'failed') {
       failedTestsAfterEdit++;
-      lastFailedCommand = sensitiveCommandEvidence(run.command)
+      const safeCommand = sensitiveCommandEvidence(run.command)
         ? '<redacted command>'
         : run.command.slice(0, 300);
+      lastFailedCommand = safeCommand;
+      unresolvedFailures.set(normalized.key, { command: safeCommand, family: normalized.family });
     } else if (run.classification.outcome === 'zero_tests') {
       zeroTestsAfterEdit++;
     }
   }
 
+  const unresolvedFailedCommands = [...unresolvedFailures.values()]
+    .map((entry) => entry.command)
+    .slice(0, 12);
+  if (unresolvedFailedCommands.length) {
+    lastFailedCommand = unresolvedFailedCommands.at(-1);
+  }
+
+  const effectivePassed = staleAfterLastPass ? 0 : passedTestsAfterEdit;
   const status: DirectTestEvidence['status'] =
-    lastTestOutcome === 'failed'
+    unresolvedFailedCommands.length > 0
       ? 'failed_after_edit'
-      : passedTestsAfterEdit > 0
+      : effectivePassed > 0
         ? 'passed_after_edit'
-        : zeroTestsAfterEdit > 0
+        : !staleAfterLastPass && zeroTestsAfterEdit > 0
           ? 'zero_tests_after_edit'
           : boundedAffected.length > 0
             ? 'missing_after_edit'
@@ -236,11 +313,13 @@ export function evaluateDirectEvidence(
     editedCodeFiles,
     affectedTests: boundedAffected,
     testRunsAfterEdit,
-    passedTestsAfterEdit,
+    passedTestsAfterEdit: effectivePassed,
     failedTestsAfterEdit,
     zeroTestsAfterEdit,
     ...(lastTestOutcome ? { lastTestOutcome } : {}),
     ...(lastFailedCommand ? { lastFailedCommand } : {}),
+    ...(unresolvedFailedCommands.length ? { unresolvedFailedCommands } : {}),
+    ...(staleAfterLastPass ? { staleAfterPass: true } : {}),
   });
 }
 

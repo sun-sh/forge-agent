@@ -4,11 +4,11 @@
 
 本页严格区分**当前版本工程回归**、**当前版本真实模型证据**与**历史提交实测快照**；三者不能互相替代，公开结果均绑定各自记录的代码、模型、协议与预算，不代表后续版本。
 
-### 当前版本（`a3a66a6`）边界声明与实测证据
-- **确定性工程验证**：68 个测试文件 / 1,020 条无模型测试（4 矩阵 CI）+ `web-ui-smoke` 浏览器验证；覆盖写时诊断、零配置受影响测试探测（含 Django `runtests.py` / `unittest_*.py`）、`DirectEvidenceGate`、可选 Docker 容器沙箱与保护路径，**仅证明工程链路，不代表模型编码修复率**。
-- **当前版本 Forge Direct vs 底层 Bare Pi 对照实测（2026-12-24）**：[完整报告](evaluations/direct-vs-bare-pi-2026-12-24.md)在 3 个基线与参考解均验过的陌生仓库（`mwaskom__seaborn-3010`、`pylint-dev__pylint-7080`、`django__django-17087`，`gpt-6.2-sol` / `medium` / `repeat=2`）上同预算对比：
-  - 基于首轮 trace 修复了 3 个真实工程缺陷（`063fe73`）并移除造成 2.09× Token 膨胀的常驻 prompt/重复测试工具（`a3a66a6`），使 Forge Direct 总 Token 从 3.16M 降至 **1.98M（−37.3%）**、P50 耗时从 158.0s 降至 **123.6s（−21.8%）**，0 基础设施失败、0 误追问、0 回归。
-  - 官方通过率方面，Forge Direct（`a3a66a6`）与 Bare Pi（`063fe73`）持平，均为 **4/6**（`seaborn` 2/2、`django` 2/2、`pylint` 0/2），证实 Forge 的确定价值在于宿主治理与 fail-closed 安全护栏，而非夸大模型解题能力。
+### 当前版本（`v0.3.2`）边界声明与实测证据
+- **确定性工程验证**：68 个测试文件 / Ubuntu 1,026 条 · Windows 1,029 条无模型测试（4 矩阵 CI）+ 开启 `pipefail` 与 `result.json` 强校验的 `web-ui-smoke` 浏览器验证；覆盖写时诊断、顺序无关的 `DirectEvidenceGate` 与 Shell 改文件失效检测、TAP/Node 24 测试摘要解析、零配置受影响测试探测（含 Django `runtests.py` / `unittest_*.py`）、可选 Docker 容器沙箱与保护路径，**仅证明工程链路，不代表模型编码修复率**。
+- **真实模型对照实测（`a3a66a6` / `063fe73`，2026-12-24）**：[完整报告](evaluations/direct-vs-bare-pi-2026-12-24.md)在 3 个基线与参考解均验过的陌生仓库（`mwaskom__seaborn-3010`、`pylint-dev__pylint-7080`、`django__django-17087`，`gpt-6.2-sol` / `medium` / `repeat=2`）上同预算对比 **Forge Direct** 与 **Forge 关闭 Direct 扩展对照组**（历史标识 `bare-pi`）：
+  - 基于首轮 trace 修复了 3 个真实工程缺陷（`063fe73`）并移除常驻 prompt/默认暴露的重复测试工具（`a3a66a6`），使 Forge Direct 请求总 Token 从 3.16M 降至 **1.98M（−37.3%）**、P50 耗时从 158.0s 降至 **123.6s（−21.8%）**，0 基础设施失败、0 误追问、0 回归（优化版仍较关闭扩展组多用 31.1% 请求 token，其中 95.7% 为缓存读取）。
+  - 官方通过率方面，两组持平，均为 **4/6**（`seaborn` 2/2、`django` 2/2、`pylint` 0/2），证实 Forge 的确定价值在于宿主治理与 fail-closed 安全护栏，而非夸大模型解题能力。`v0.3.2` 仅修复证据判定边界与浏览器 CI，未重跑付费模型。
 
 ### 历史提交的真实模型评测与归因
 - **逐题失败归因（`eacb62f`，2026-12-24）**：[18 次执行逐题归因报告](evaluations/failure-attribution-2026-12-24.md)核查每条运行的补丁与官方测试日志，确认 17/18 非空补丁均准确找到目标文件且 0 回归；`pytest-8906` / `sphinx-8506` 主要受未公开精确文案与历史 AST 切分影响，而 `xarray-4094` 在 `planned` 上的 2 次未交付（1 次通过却误拦、1 次空补丁）均来自 `behavior_plan` 交接门禁。

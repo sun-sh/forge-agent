@@ -238,4 +238,98 @@ describe('DirectEvidenceGate', () => {
     expect(evidence.editedCodeFiles).toEqual(['pylint/lint/pylinter.py']);
     expect(evidence.status).toBe('passed_after_edit');
   });
+
+  it('keeps unresolved test failures regardless of subsequent unrelated passes, unknown outputs, or zero-test runs', () => {
+    const failThenUnrelated = makeTaskEntries('t9', [
+      { tool: 'write', path: 'sum.cjs' },
+      {
+        tool: 'bash',
+        command: 'node --test --test-reporter=tap sum.test.cjs',
+        output: '# tests 1\n# pass 0\n# fail 1',
+        isError: true,
+      },
+      {
+        tool: 'bash',
+        command: 'node --test --test-reporter=tap unrelated.test.cjs',
+        output: '# tests 1\n# pass 1\n# fail 0',
+      },
+    ]);
+    const e1 = evaluateDirectEvidence(failThenUnrelated, 't9', SHELL_TOOLS, ['sum.test.cjs']);
+    expect(e1.status).toBe('failed_after_edit');
+    expect(e1.unresolvedFailedCommands).toEqual(['node --test --test-reporter=tap sum.test.cjs']);
+    expect(shouldNudgeDirectEvidence(e1)).toBe(true);
+
+    const unrelatedThenFail = makeTaskEntries('t10', [
+      { tool: 'write', path: 'sum.cjs' },
+      {
+        tool: 'bash',
+        command: 'node --test --test-reporter=tap unrelated.test.cjs',
+        output: '# tests 1\n# pass 1\n# fail 0',
+      },
+      {
+        tool: 'bash',
+        command: 'node --test --test-reporter=tap sum.test.cjs',
+        output: '# tests 1\n# pass 0\n# fail 1',
+        isError: true,
+      },
+    ]);
+    const e2 = evaluateDirectEvidence(unrelatedThenFail, 't10', SHELL_TOOLS, ['sum.test.cjs']);
+    expect(e2.status).toBe(e1.status);
+    expect(e2.unresolvedFailedCommands).toEqual(e1.unresolvedFailedCommands);
+
+    const sameTargetCleared = makeTaskEntries('t11', [
+      { tool: 'write', path: 'sum.cjs' },
+      {
+        tool: 'bash',
+        command: 'node --test --test-reporter=tap sum.test.cjs',
+        output: '# tests 1\n# pass 0\n# fail 1',
+        isError: true,
+      },
+      {
+        tool: 'bash',
+        command: 'node --test sum.test.cjs',
+        output: 'ℹ tests 1\nℹ pass 1\nℹ fail 0\nℹ skipped 0',
+      },
+    ]);
+    const e3 = evaluateDirectEvidence(sameTargetCleared, 't11', SHELL_TOOLS, ['sum.test.cjs']);
+    expect(e3.status).toBe('passed_after_edit');
+    expect(e3.unresolvedFailedCommands).toBeUndefined();
+    expect(shouldNudgeDirectEvidence(e3)).toBe(false);
+  });
+
+  it('invalidates prior passing tests when workspace changes after the last passing test and rejects skipped-only runs', () => {
+    const staleEntries = makeTaskEntries('t12', [
+      { tool: 'write', path: 'sum.cjs' },
+      {
+        tool: 'bash',
+        command: 'node --test --test-reporter=tap sum.test.cjs',
+        output: '# tests 1\n# pass 1\n# fail 0',
+      },
+      {
+        tool: 'bash',
+        command: 'node change.cjs',
+        output: '',
+      },
+    ]);
+    const stale = evaluateDirectEvidence(staleEntries, 't12', SHELL_TOOLS, ['sum.test.cjs'], [], {
+      staleAfterLastPass: true,
+    });
+    expect(stale.status).toBe('missing_after_edit');
+    expect(stale.staleAfterPass).toBe(true);
+    expect(shouldNudgeDirectEvidence(stale)).toBe(true);
+
+    const skippedOnlyEntries = makeTaskEntries('t13', [
+      { tool: 'write', path: 'sum.cjs' },
+      {
+        tool: 'bash',
+        command: 'node --test --test-reporter=tap skipped.test.cjs',
+        output: '# tests 1\n# pass 0\n# fail 0\n# skipped 1',
+      },
+    ]);
+    const skippedOnly = evaluateDirectEvidence(skippedOnlyEntries, 't13', SHELL_TOOLS, [
+      'sum.test.cjs',
+    ]);
+    expect(skippedOnly.status).toBe('zero_tests_after_edit');
+    expect(shouldNudgeDirectEvidence(skippedOnly)).toBe(true);
+  });
 });

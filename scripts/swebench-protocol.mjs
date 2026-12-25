@@ -133,7 +133,11 @@ export function summarize(results, workflows) {
         ? evaluated.filter((row) => row.falseResolutionClaim === true).length / evaluated.filter((row) => row.resolutionClaimed === true && typeof row.officialResolved === 'boolean').length : null,
       falseCompletions: evaluated.filter((row) => row.falseCompletion === true).length, infrastructureFailures: rows.filter((row) => row.infrastructureFailure).length,
       integrityViolations: rows.filter((row) => row.integrityViolation).length, emptyPatches: rows.filter((row) => row.emptyPatch).length,
-      p50ExecutionMs: times.length ? times[Math.floor(times.length / 2)] : null,
+      p50ExecutionMs: times.length
+        ? times.length % 2
+          ? times[(times.length - 1) / 2]
+          : (times[times.length / 2 - 1] + times[times.length / 2]) / 2
+        : null,
       requestTokens: rows.reduce((sum, row) => sum + (row.budget?.totalTokens ?? 0), 0), outputTokens: rows.reduce((sum, row) => sum + (row.budget?.usage?.output ?? 0), 0),
       costUsd: rows.length && rows.every((row) => row.budget && !row.budget.costIncomplete) ? rows.reduce((sum, row) => sum + row.budget.costUsd, 0) : null }];
   }));

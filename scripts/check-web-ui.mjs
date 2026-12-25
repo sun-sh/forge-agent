@@ -240,7 +240,7 @@ try {
   await cdp('Runtime.enable'); await cdp('Page.enable');
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
   await cdp('Page.navigate', { url: origin + '/?token=' + 'expired'.repeat(5) });
-  await waitFor("!document.getElementById('auth-modal').classList.contains('hidden')");
+  await waitFor("document.getElementById('auth-modal')?.classList.contains('hidden') === false");
   assert.equal(await evaluate("document.querySelector('.app-shell').inert"), true);
   assert.equal(await evaluate("document.getElementById('auth-link')"), null);
   await evaluate("document.getElementById('prompt').value = '尚未连接时输入的草稿'");
@@ -708,12 +708,12 @@ try {
   await click('#followup-mode-picker-button'); await click('#mode-picker [data-choose-mode="agent"]');
   assert.equal(await evaluate(`document.getElementById('followup-mode-picker-button').classList.contains('has-pending-mode')`), false);
   await click('#stop-button');
-  await waitFor(`!document.getElementById('resume-task-button').classList.contains('hidden') && !document.getElementById('resume-task-button').disabled`);
+  await waitFor(`document.getElementById('resume-task-button')?.classList.contains('hidden') === false && !document.getElementById('resume-task-button').disabled`);
   assert.equal(await evaluate(`document.getElementById('run-status-label').textContent`), '任务已停止');
   assert.equal(await evaluate(`document.getElementById('resume-task-button').closest('form').id`), 'followup-form');
   assert.equal(modelRequests, previousRunRequests + 1);
   await cdp('Page.reload');
-  await waitFor(`!document.getElementById('resume-task-button').classList.contains('hidden') && !document.getElementById('resume-task-button').disabled`);
+  await waitFor(`document.getElementById('resume-task-button')?.classList.contains('hidden') === false && !document.getElementById('resume-task-button').disabled`);
   assert.equal(modelRequests, previousRunRequests + 1);
   await screenshot('composer-stopped');
   await click('#resume-task-button');
@@ -739,7 +739,7 @@ try {
   const drafted = 'unsent planned task follow-up';
   await evaluate(`document.getElementById('followup-prompt').value = ${JSON.stringify(drafted)}; document.getElementById('followup-prompt').dispatchEvent(new Event('input'))`);
   await cdp('Page.reload');
-  await waitFor(`document.getElementById('run-status-label').textContent === '执行结束 · 需求未验收 · 配置检查通过 · 未进行模型审阅'`);
+  await waitFor(`document.getElementById('run-status-label')?.textContent === '执行结束 · 需求未验收 · 配置检查通过 · 未进行模型审阅'`);
   assert.equal(await evaluate(`document.getElementById('followup-prompt').value`), drafted);
   assert.equal(await evaluate(`document.getElementById('followup-mode-select').value`), 'agent:planned');
   assert.equal(await evaluate(`getComputedStyle(document.querySelector('#followup-mode-picker-button [data-workflow-label]')).display === 'none'`), false);
@@ -990,7 +990,7 @@ try {
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
   await waitFor(`document.querySelector('#timeline > .turn.assistant h2')?.textContent === '子任务结果已汇总' && !document.getElementById('followup-send').disabled`);
   await cdp('Page.reload');
-  await waitFor(`document.getElementById('subagents-count').textContent === '2'`);
+  await waitFor(`document.getElementById('subagents-count')?.textContent === '2'`);
   await click('#subagents-button');
   assert.equal(await evaluate(`document.getElementById('subagent-list').textContent.includes('已完成') && document.getElementById('subagent-list').textContent.includes('已停止')`), true);
   await screenshot('subagent-restored');

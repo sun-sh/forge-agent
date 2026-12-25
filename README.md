@@ -24,7 +24,7 @@ Forge 基于 **Pi Coding Agent 1.4.0** 构建，Pi 负责模型与工具循环�
 | **任务状态机与中断恢复** | Forge | `src/task/controller.ts`、检查点、输出截断续接与重启恢复，不重复追加请求也不重放工具副作用 |
 | **MCP 协议生态** | Forge + Pi | `src/web/mcp.ts`：stdio + Streamable HTTP、OAuth PKCE、`Codemode / Deferred / Direct / Hidden` 四种暴露策略与空闲重连 |
 | **Skill 技能包与 Slash Command** | Forge + Pi | 内置 11 个斜杠命令 + 项目技能/模板发现、本地目录导入、预览、开关与热重载（`src/web/skills.ts`） |
-| **生命周期扩展与零配置测试门禁** | Forge + Pi | 基于 Pi `ExtensionFactory` 挂接 `forge-agent.json` 严格验证、Shell 超时、零配置受影响测试探测与日志摘要（`src/verification/test-discovery.ts`、`src/verification/auto-verify.ts`）、以及零常驻开销的默认 `direct` post-edit 测试门禁（`src/task/direct-evidence.ts`） |
+| **生命周期扩展与零配置测试门禁** | Forge + Pi | 基于 Pi `ExtensionFactory` 挂接 `forge-agent.json` 严格验证、Shell 超时、零配置受影响测试探测与日志摘要（`src/verification/test-discovery.ts`、`src/verification/auto-verify.ts`），以及默认不注入常驻纪律提示、按需追问的 `direct` post-edit 测试门禁（`src/task/direct-evidence.ts`） |
 | **安全边界与防 TOCTOU 保护路径** | Forge | `src/verification/protected.ts` 逐层 `lstat` + `realpath` + `ino/mtime/size` 校验、项目信任、Plan/Ask 只读模式、本地网关 Token + HttpOnly Cookie、公网 IP 固定防 SSRF（`src/web/network.ts`） |
 | **上下文压缩、防翻页护栏与五维预算** | Pi + Forge | 自动/手动/可取消压缩；`src/task/inspect-guard.ts` 防止只读阶段整文件翻页撑爆上下文；时长、回合、工具调用、生成 Token 与费用五维预算限额（`src/task/budget.ts`） |
 | **三层跨会话记忆** | Forge | `src/web/memory.ts`：`global / project / session` 三层记忆、四类标签、来源证据 `provenance` 与待审阅队列；`src/web/conversations.ts` 支持同项目旧会话按需引用 |
@@ -116,7 +116,7 @@ flowchart TD
 }
 ```
 
-仅接受 `verify`、`verifyRetries`、`protect`（未知字段报错）；命令需项目信任，失败输出原样返回模型。`protect` 接受字面项目相对路径，执行前的用户脏改动作为基线，任何变更或无法完整观察都会阻止交付。详见 [Schema](forge-agent.schema.json) 与[使用说明](docs/usage.md)。
+仅接受 `verify`、`verifyRetries`、`protect` 与可选 `sandbox`（未知字段报错）；命令需项目信任，失败输出原样返回模型。`protect` 接受字面项目相对路径，执行前的用户脏改动作为基线，任何变更或无法完整观察都会阻止交付。`sandbox` 仅作用于 Forge 自身执行的验证与受控终端命令（不包裹 Pi 内置 Shell 工具）。详见 [Schema](forge-agent.schema.json) 与[使用说明](docs/usage.md)。
 
 ## 长任务与本机数据
 
@@ -128,22 +128,22 @@ flowchart TD
 
 为避免把旧版本分数或无模型单元测试读成当前版本的真实修复能力证明，以下三类证据严格分开记录：
 
-### 1. 当前版本（`a3a66a6`）工程回归证据（无模型，不代表修复率）
-- `npm run check`（4 矩阵 CI：Ubuntu/Windows × Node 22/24）：**68 个测试文件 / 1,020 条测试**通过，验证写时诊断、零配置受影响测试探测（含 Django `runtests.py` / `unittest_*.py`）、可选 Docker 容器沙箱、防 TOCTOU 保护路径、任务恢复、故障注入与打包安装。
-- `web-ui-smoke`：独立无头浏览器工作流验证本地 Web 工作台启动、鉴权、会话与页面渲染。
+### 1. 当前版本（`v0.3.2`）工程回归证据（无模型，不代表修复率）
+- `npm run check`（4 矩阵 CI：Ubuntu/Windows × Node 22/24）：**68 个测试文件 / Ubuntu 1,026 条 · Windows 1,029 条测试**通过，验证写时诊断、顺序无关的 `DirectEvidenceGate` 与 Shell 改文件失效检测、TAP/Node 24 测试摘要解析、可选 Docker 容器沙箱、防 TOCTOU 保护路径、任务恢复、故障注入与打包安装。
+- `web-ui-smoke`：独立无头浏览器工作流（开启 `pipefail` 并强校验 `result.json.passed === true`）验证本地 Web 工作台启动、鉴权、会话与页面渲染。
 
-### 2. 当前版本（`a3a66a6`）真实模型对照实测：Forge Direct vs 底层 Bare Pi
-在新一批基线与参考解均验证通过的 **3 个陌生仓库**（`mwaskom__seaborn-3010`、`pylint-dev__pylint-7080`、`django__django-17087`）上，于相同预算与模型（`gpt-6.2-sol` / `openai-responses` / `medium` / `repeat=2`）直接对比 **Forge Direct** 与关闭 Forge Direct 扩展的底层 **Bare Pi**（详见[完整对照与调优报告](docs/evaluations/direct-vs-bare-pi-2026-12-24.md)）：
+### 2. 真实模型对照实测（`a3a66a6` / `063fe73`）：Forge Direct vs 关闭 Direct 扩展对照组
+在新一批基线与参考解均验证通过的 **3 个陌生仓库**（`mwaskom__seaborn-3010`、`pylint-dev__pylint-7080`、`django__django-17087`）上，于相同预算与模型（`gpt-6.2-sol` / `openai-responses` / `medium` / `repeat=2`）直接对比 **Forge Direct** 与 **Forge 关闭 Direct 扩展对照组**（历史运行标识 `bare-pi`，仍运行在相同 Forge Web 宿主/保护路径/预算内，关闭 Direct 扩展；详见[完整对照与调优报告](docs/evaluations/direct-vs-bare-pi-2026-12-24.md)）：
 
 | 组别 | 提交 | 官方通过 | 误完成 | `PASS_TO_PASS` 回归 | 基础设施失败 | 总 Token | P50 耗时 |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Forge Direct（优化前，含常驻提示词/工具） | `063fe73` | 4 / 6 | 2 | 0 | 0 | 3.16M | 158.0 s |
-| **Forge Direct（零常驻开销护栏）** | **`a3a66a6`** | **4 / 6** | **2** | **0** | **0** | **1.98M (−37.3%)** | **123.6 s (−21.8%)** |
-| Bare Pi（对照组） | `063fe73` | 4 / 6 | 2 | 0 | 0 | 1.51M | 95.6 s |
+| **Forge Direct（默认不注入常驻提示，按需追问）** | **`a3a66a6`** | **4 / 6** | **2** | **0** | **0** | **1.98M (−37.3%)** | **123.6 s (−21.8%)** |
+| Forge 关闭 Direct 扩展（历史标识 `bare-pi`） | `063fe73` | 4 / 6 | 2 | 0 | 0 | 1.51M | 95.6 s |
 
 **实测结论**：
-- 基于 trace 定位，我们先后修复了 3 个真实工程缺陷（`DirectEvidenceGate` 误追问、Django `tests/runtests.py` 与 `unittest_*.py` 适配、`pylint` 测试目录软链基线捕获）并删掉了导致 2.09× Token 膨胀的常驻 `git log` 提示词与重复工具调用，使 Forge Direct 总 Token 下降 **−37.3%**、P50 耗时下降 **−21.8%**，且 6/6 全程 0 误追问、0 回归。
-- **诚实边界**：在这 3 个陌生仓库上，Forge Direct 与 Bare Pi 官方通过率持平（均为 **4/6**：`seaborn` 2/2、`django` 2/2、`pylint` 0/2）。Forge 相对裸 Pi 的确定收益在**宿主执行治理与 fail-closed 护栏**（写时语法检查、post-edit 测试门禁、受保护测试基线、五维预算、可恢复检查点、可选 Docker 沙箱），而非宣称提高基础模型本身的解题上限。
+- 基于 trace 定位，我们先后修复了 3 个真实工程缺陷（`DirectEvidenceGate` 误追问、Django `tests/runtests.py` 与 `unittest_*.py` 适配、`pylint` 测试目录软链基线捕获）并删掉了常驻 `git log` 提示词与默认暴露的 `run_affected_tests`，使 Forge Direct 请求总 Token 下降 **−37.3%**、P50 耗时下降 **−21.8%**，且 6/6 全程 0 误追问、0 回归（另 `v0.3.2` 修复了测试顺序掩盖失败、Shell 改文件后沿用旧通过与 TAP 全跳过误判等机制边界，但未重跑付费模型）。
+- **诚实边界**：在这 3 个陌生仓库上，两组官方通过率持平（均为 **4/6**：`seaborn` 2/2、`django` 2/2、`pylint` 0/2），且优化版请求 token 仍较关闭 Direct 扩展组高 31.1%（增量 95.7% 为缓存读取，定价未知）。Forge 的确定收益在**宿主执行治理与 fail-closed 护栏**（写时语法检查、post-edit 测试门禁、受保护测试基线、五维预算、可恢复检查点、可选 Docker 沙箱），而非宣称提高基础模型本身的解题上限。
 
 ### 3. 历史提交的真实模型评测基线（仅代表对应提交与模型）
 
@@ -180,6 +180,6 @@ npm run pack:check
 npm run eval:smoke -- --workflow ablation
 ```
 
-[GitHub v0.3.1](https://github.com/sun-sh/forge-agent/releases/tag/v0.3.1) 提供可安装的 tgz 与 SHA-256；下载并核对后，可用 `npm install -g ./forge-agent-0.3.1.tgz` 安装，再运行 `forge-agent web`。尚未发布 npm registry 或桌面安装器；发布流程见[运行文档](docs/operations.md)。欢迎提供脱敏复现或参与[贡献](CONTRIBUTING.md)。
+[GitHub v0.3.2](https://github.com/sun-sh/forge-agent/releases/tag/v0.3.2) 提供可安装的 tgz 与 SHA-256；下载并核对后，可用 `npm install -g ./forge-agent-0.3.2.tgz` 安装，再运行 `forge-agent web`。尚未发布 npm registry 或桌面安装器；发布流程见[运行文档](docs/operations.md)。欢迎提供脱敏复现或参与[贡献](CONTRIBUTING.md)。
 
 [MIT License](LICENSE)。感谢 [Pi](https://github.com/earendil-works/pi) 和本项目使用的开源依赖。
