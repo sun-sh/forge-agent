@@ -1,14 +1,17 @@
 # Forge Agent architecture and current scope
 
-The current package is `forge-agent` 0.2.1 and pins Pi Coding Agent and Pi AI to 1.4.0.
+The current package is `forge-agent` 0.3.2 and pins Pi Coding Agent and Pi AI to 1.4.0.
 
 See [Architecture Deep Dive](architecture-deep-dive.md) for design decisions,
 failure semantics, source/test references and the remaining gaps.
 
-forge-agent is a product layer built on the Pi Coding Agent SDK. It does not fork Pi
-or implement a second agent loop. It uses more than Pi's model request runtime:
-the coding-agent session, tools, history, settings, and resource discovery are
-also supplied by Pi.
+forge-agent is a **host control plane** built on the Pi Coding Agent SDK. It does not fork Pi
+or implement a second agent loop. It uses Pi's coding-agent session, tools, history, settings,
+compaction, and resource discovery, and layers fast-path deterministic guardrails (edit-time
+syntax diagnostics, order-invariant post-edit test evidence gating, read-paging guards, 5D
+budgets, stall detection), safety boundaries (TOCTOU-resistant protected paths, optional Docker
+container sandbox, workspace freshness fingerprints, checkpoints), and opt-in staged
+orchestration / worktree subagents on top.
 
 ```mermaid
 flowchart TD
@@ -47,7 +50,8 @@ proof of correctness.
 | Web interface and streaming transport | forge-agent `src/web/` and `src/web/ui/`. |
 | Workspace inspection and user attachments | forge-agent `src/web/files.ts`, the right-side workspace, and the shared bounded command executor: trusted project-file search/preview, bounded image/file attachments, and an explicit user-controlled terminal. |
 | Agent / Plan / Ask | forge-agent policy registered as a Pi extension; Plan and Ask allow built-in file readers and the host-owned public web readers. |
-| Project verification and bounded repair attempts | forge-agent `src/config.ts`, `src/verification/pi-extension.ts`, `src/verification/verify.ts`, and `src/tools/command.ts`. |
+| Project verification, edit diagnostics, affected-test discovery & Docker sandbox | `src/config.ts`, `src/verification/pi-extension.ts`, `src/verification/verify.ts`, `src/verification/edit-diagnostics.ts`, `src/verification/test-discovery.ts`, `src/verification/auto-verify.ts`, `src/tools/command.ts`, and `src/tools/sandbox.ts`. |
+| Direct fast-path evidence gate & read-paging guard | `src/task/direct-evidence.ts`, `src/task/review-evidence.ts`, `src/task/inspect-guard.ts`, and `src/web/session-extensions.ts`: tracks unresolved failing test commands regardless of run order, invalidates stale passes on post-pass shell edits, parses TAP and Node 22/24 reporter counts, and bounds whole-file inspect paging. |
 | Local gateway authorization | forge-agent `src/web/auth.ts` and gateway checks; separate from Pi's provider credentials. |
 | Web MCP management | forge-agent `src/web/mcp.ts`, `src/web/mcp-runtime.ts` and `src/web/ui/mcp.js`: scoped editing, probes, browser authorization, per-tool controls and session connection views. Pi owns validation, protocol, OAuth and execution. |
 | Planned task orchestration | `src/task/controller.ts` and `plan.ts`: schema-validated task understanding, preserved constraints/acceptance, bounded repairs; Pi still executes every model/tool turn. |

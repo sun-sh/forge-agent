@@ -7,9 +7,9 @@
 [![CI](https://github.com/sun-sh/forge-agent/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/sun-sh/forge-agent/actions/workflows/ci.yml)
 [![MIT License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Forge 是一个以 Web 工作区为主的本机 coding agent。连接你配置的模型，打开项目后即可对话、编辑文件、运行工具和检查 Git 差异。
+Forge 是一个以 Web 工作区为主的本机 coding agent，基于 **Pi Coding Agent 1.4.0** 构建。
 
-Forge 基于 **Pi Coding Agent 1.4.0** 构建，Pi 负责模型与工具循环。项目重点不是另写一套 Agent Runtime，而是做好本机编码任务的宿主层：任务状态与恢复、基于当前证据的验证和保护门禁，以及围绕这些流程的 Web 工作区。
+架构上采用 **「单主循环 + 宿主侧确定性控制面（Host Control Plane）」**：Pi 负责模型与工具主循环，Forge 专注把本机编码任务管可靠——默认路径靠无常驻纪律提示的**确定性快通道护栏**（写时语法诊断、顺序无关的 post-edit 测试门禁、五维预算、停滞检测）和**防 TOCTOU 保护/检查点/可选 Docker 沙箱**兜底，复杂阶段编排与 Worktree 子 Agent 保持显式按需开启。
 
 ![Forge Web 工作区](docs/assets/workspace.png)
 
@@ -62,38 +62,39 @@ npm start
 | 配置验证、运行与恢复 | [结果语义](docs/task-results.md) · [运行手册](docs/operations.md) |
 | 查看评测结论和完整目录 | [评测中文摘要](docs/evaluation.md#中文摘要) · [全部文档与历史报告](docs/README.md) |
 
-## 项目重点与代码结构
+## 架构总览与设计取舍
 
-Forge 的 Agent 工程工作集中在 Pi 上方的宿主控制层，而不是模型推理或工具循环本身：
+Forge 的工程重点在 Pi 之上的**宿主控制面**，而不是再造一个模型循环或堆砌重型多 Agent DAG：
 
 ```mermaid
 flowchart TD
-  User[用户] --> Web[Forge Web 工作区]
-  Web --> Gateway[Forge 本机网关]
-  Gateway --> Host[Forge 宿主控制<br/>任务状态 · 权限 · 预算 · 恢复]
-  Host <--> Pi[Pi AgentSession<br/>模型与工具循环 · 会话]
-  Pi --> Model[已配置的模型服务]
-  Pi --> Tools[Pi 工具 · MCP · Skills]
-  Host --> Evidence[Forge 证据门禁<br/>验证 · 保护路径]
-  Evidence <--> Project[本机项目文件]
-  Host --> State[任务记录 · 检查点]
-  Host --> Result[进度 · 结果 · 产物]
-  Result --> Web
-  CLI[可选 CLI] --> TUI[Pi TUI]
-  TUI --> Pi
+  UI["Web 工作区 / Pi TUI"] --> GW["本机网关与会话控制面<br/>鉴权 · 项目执行锁 · 持久化 FIFO 队列"]
+  GW --> Host["Forge 宿主控制层"]
+  Host <--> Pi["Pi Coding Agent 1.4.0<br/>单主循环 · 工具往返 · 上下文压缩 · MCP / Skills"]
+  Host --> Guard["确定性快通道护栏（默认开启）<br/>写时 AST/语法诊断 · DirectEvidenceGate · 五维预算 · 停滞检测"]
+  Host --> Safety["安全与证据边界<br/>防 TOCTOU 保护路径 · 工作区指纹新鲜度 · 可选 Docker 沙箱 · 检查点恢复"]
+  Host --> Opt["显式按需扩展（非默认）<br/>Planned 状态机 + 独立 Reviewer · 只读 SubAgent · Worktree 隔离 · 三层记忆"]
 ```
 
-一次 Web 请求由 Forge 建立宿主任务并交给 Pi 执行模型/工具回合；Forge 再根据当前工作区、验证输出和保护路径证据管理状态与恢复。CLI 则直接使用 Pi 的 TUI，并接入 Forge 的验证扩展。下方代码表对应图中的主要模块。
+### 三条核心架构取舍
 
-| 目录 / 文件 | 职责 |
+1. **单主循环默认，复杂编排按需**：代码场景有天然的强客观反馈（AST、单测、类型检查、Git diff），强模型在共享上下文的单循环内完成定位与修改效率最高；`Planned` 阶段状态机、独立 Reviewer 与 Git Worktree 提案隔离保留为显式按需入口，不强加给日常任务。
+2. **快通道确定性护栏 + 按需追问，而非全程模型监督**：默认不注入常驻纪律提示词，也不默认挂独立 Reviewer；正常流程尽量零打扰，只在出现语法报错、漏测、未解决测试失败、Shell 改脏代码、循环停滞或超预算时，由宿主代码确定性拦截或触发 1-shot 追问。
+3. **执行完成与外部验收分离，证据绑定当前工作区**：模型输出“已完成”不等于需求通过验收；配置检查与测试凭证绑定工作区指纹，外部编辑或 Shell 修改后自动失效，受保护文件基于执行前内容建基线并做防 TOCTOU 校验。
+
+### 代码结构
+
+| 目录 / 模块 | 职责 |
 | --- | --- |
 | `src/pi-cli.ts` | CLI 入口；接入 Pi TUI、身份与验证扩展 |
-| `src/web/server.ts`、`src/web/` | 本机 Web 网关、API、项目/会话/Provider 适配和执行生命周期 |
-| `src/web/ui/` | 浏览器客户端：聊天、历史会话、设置、工作区与任务进度 |
-| `src/task/` | 宿主任务状态、阶段编排、队列、预算、持久化、检查点和子任务 |
-| `src/verification/` | 项目检查、受保护路径和当前版本证据门禁 |
-| `src/tools/command.ts`、`src/tools/sandbox.ts` | 验证和本机终端共用的有界命令执行器与可选 Docker 容器沙箱 |
-| Pi Coding Agent SDK | 模型/工具回合、Provider、会话、压缩、MCP、Skills 与资源发现 |
+| `src/web/server.ts`、`src/web/routes-*.ts` | 本机 Web 网关、鉴权、会话生命周期、MCP/技能/设置/工作区路由与 SSE 推送 |
+| `src/web/session-extensions.ts` | 挂接在 Pi 生命周期上的确定性护栏（写时诊断、`DirectEvidenceGate`、预算与停滞守卫） |
+| `src/web/memory.ts`、`src/web/subagents.ts` | 三层跨会话记忆（`global/project/session` + 待审阅队列）与只读/Worktree 子 Agent 管理 |
+| `src/web/ui/` | 浏览器工作台：聊天、历史会话、Git Diff、文件浏览、可控终端与任务中心 |
+| `src/task/` | 任务状态机（`controller.ts`）、证据门禁（`direct-evidence.ts`）、防翻页护栏（`inspect-guard.ts`）、五维预算（`budget.ts`）、队列、检查点与 Worktree（`worktrees.ts`） |
+| `src/verification/` | 写时语法诊断（`edit-diagnostics.ts`）、受影响测试发现与摘要（`test-discovery.ts`、`auto-verify.ts`）、防 TOCTOU 保护路径（`protected.ts`）与工作区指纹（`evidence.ts`） |
+| `src/tools/command.ts`、`src/tools/sandbox.ts` | 验证与受控终端共用的有界命令执行器与可选 Docker 容器沙箱 |
+| Pi Coding Agent SDK | 模型/工具回合、Provider、会话持久化、上下文压缩、MCP、Skills 与资源发现 |
 
 ## 运行约定
 

@@ -7,9 +7,9 @@
 [![CI](https://github.com/sun-sh/forge-agent/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/sun-sh/forge-agent/actions/workflows/ci.yml)
 [![MIT License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Forge is a local coding agent with a Web workspace. Connect a model you configure, open a project, and chat, edit files, run tools and inspect Git changes.
+Forge is a local Web-first coding agent built on **Pi Coding Agent 1.4.0**.
 
-Forge is built on **Pi Coding Agent 1.4.0**, which owns model and tool turns. Forge's focus is the host layer around a local coding task: durable task state and recovery, evidence-based verification/protection, and a Web workspace for inspecting the work. It does not implement a second model/tool loop.
+Architecturally, it follows a **single-loop runtime + host control plane** pattern: Pi owns the model/tool loop, while Forge owns host reliability—defaulting to **fast-path deterministic guardrails** (edit-time syntax diagnostics, order-invariant post-edit test evidence gate, 5-dimension budgets, stall detection) plus TOCTOU-resistant protected paths, checkpoints, and an optional Docker sandbox, keeping staged planning and worktree subagents explicitly opt-in.
 
 ![Forge Web workspace](docs/assets/workspace.png)
 
@@ -60,38 +60,39 @@ The editor supports OpenAI Chat Completions, Responses and Anthropic Messages in
 | Configure verification and recovery | [Task results (bilingual)](docs/task-results.md#english) · [Operations (bilingual)](docs/operations.md#english) |
 | Read evaluation findings and the full catalog | [Evaluation overview](docs/evaluation.md#english-overview) · [All docs and historical reports](docs/README.md) |
 
-## Project focus and source layout
+## Architecture & Design Trade-offs
 
-The Agent engineering work lives in the host controls above Pi, not in model inference or a custom runtime:
+Forge focuses on the **host control plane** above Pi rather than reimplementing a model loop or imposing a heavy multi-agent DAG on every task:
 
 ```mermaid
 flowchart TD
-  User[User] --> Web[Forge Web workspace]
-  Web --> Gateway[Forge local gateway]
-  Gateway --> Host[Forge host controls<br/>task state · permissions · budgets · recovery]
-  Host <--> Pi[Pi AgentSession<br/>model/tool loop · sessions]
-  Pi --> Model[Configured model provider]
-  Pi --> Tools[Pi tools · MCP · Skills]
-  Host --> Evidence[Forge evidence gates<br/>verification · protected paths]
-  Evidence <--> Project[Local project files]
-  Host --> State[Task records · checkpoints]
-  Host --> Result[Progress · result · artifacts]
-  Result --> Web
-  CLI[Optional CLI] --> TUI[Pi TUI]
-  TUI --> Pi
+  UI["Web Workspace / Pi TUI"] --> GW["Local Gateway & Session Control<br/>Auth · Project Lease · Durable FIFO Queue"]
+  GW --> Host["Forge Host Control Plane"]
+  Host <--> Pi["Pi Coding Agent 1.4.0<br/>Single Loop · Tools · Compaction · MCP / Skills"]
+  Host --> Guard["Fast-Path Deterministic Guardrails (Default)<br/>Edit Diagnostics · DirectEvidenceGate · 5D Budget · Stall Guard"]
+  Host --> Safety["Safety & Evidence Boundaries<br/>TOCTOU Protection · Workspace Freshness · Optional Docker · Checkpoints"]
+  Host --> Opt["Opt-In Extensions (Non-Default)<br/>Planned State Machine + Reviewer · Read-Only Subagents · Worktrees · 3-Tier Memory"]
 ```
 
-A Web request enters the Forge host layer, which creates and tracks the task while Pi executes model/tool turns. Forge uses workspace, verification and protected-path evidence to manage task state and recovery. The optional CLI uses Pi's TUI with Forge's verification extension. The source map below locates the main components.
+### Three Key Architecture Decisions
+
+1. **Single-loop default, staged orchestration opt-in**: Coding has strong objective oracles (AST parsers, tests, typecheckers, Git diffs), so a capable model in a shared-context single loop is the fastest default path; `Planned` orchestration, independent review, and Git worktree proposals remain opt-in.
+2. **Fast-path deterministic guardrails instead of always-on LLM supervision**: No always-on discipline prompt and no default independent reviewer; normal runs proceed with minimal friction, and deterministic host checks or a 1-shot follow-up intervene only on syntax errors, missing tests, unresolved test failures, post-pass shell edits, stalls, or budget limits.
+3. **Execution completion separated from acceptance, bound to current workspace state**: Model prose never attests acceptance; checks and test receipts bind to workspace fingerprints so external or shell edits invalidate stale passes, and protected paths verify against pre-execution baselines with TOCTOU-resistant checks.
+
+### Source Layout
 
 | Path | Responsibility |
 | --- | --- |
-| `src/pi-cli.ts` | CLI entry; wires Pi TUI, identity and verification extension |
-| `src/web/server.ts`, `src/web/` | Local Web gateway/API, project/session/provider adapters and execution lifecycle |
-| `src/web/ui/` | Browser client: chat, history, settings, workspace and task progress |
-| `src/task/` | Host task state, orchestration, queue, budgets, persistence, checkpoints and child tasks |
-| `src/verification/` | Configured checks, protected paths and current-workspace evidence gates |
+| `src/pi-cli.ts` | CLI entry; wires Pi TUI, identity, and verification extension |
+| `src/web/server.ts`, `src/web/routes-*.ts` | Local Web gateway, auth, session lifecycle, MCP/skills/settings/workspace routes, and SSE streaming |
+| `src/web/session-extensions.ts` | Pi lifecycle hooks for edit-time diagnostics, `DirectEvidenceGate`, budgets, and stall guards |
+| `src/web/memory.ts`, `src/web/subagents.ts` | 3-tier cross-session memory (`global/project/session` + review queue) and read-only/worktree subagents |
+| `src/web/ui/` | Browser client: chat, history, Git diff, file browser, bounded terminal, and task center |
+| `src/task/` | Task controller (`controller.ts`), post-edit test gate (`direct-evidence.ts`), read-paging guard (`inspect-guard.ts`), 5D budgets (`budget.ts`), queue, checkpoints, and worktrees (`worktrees.ts`) |
+| `src/verification/` | Edit syntax diagnostics (`edit-diagnostics.ts`), affected test discovery & summarization (`test-discovery.ts`, `auto-verify.ts`), TOCTOU-resistant protection (`protected.ts`), and workspace stamps (`evidence.ts`) |
 | `src/tools/command.ts`, `src/tools/sandbox.ts` | Bounded command executor and optional Docker container sandbox shared by verification and local terminal actions |
-| Pi Coding Agent SDK | Model/tool turns, providers, sessions, compaction, MCP, Skills and resource discovery |
+| Pi Coding Agent SDK | Model/tool turns, providers, sessions, compaction, MCP, Skills, and resource discovery |
 
 ## Operational conventions
 
