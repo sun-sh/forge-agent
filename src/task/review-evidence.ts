@@ -80,7 +80,8 @@ export function classifyCommandReceipt(
   const nodePass = nodePassMatch ? Number(nodePassMatch[1]) : undefined;
   const nodeFail = nodeFailMatch ? Number(nodeFailMatch[1]) : undefined;
   const nodeCancelled = nodeCancelledMatch ? Number(nodeCancelledMatch[1]) : 0;
-  const hasNodeSummary = nodeTests !== undefined || nodePass !== undefined || nodeFail !== undefined;
+  const hasNodeSummary =
+    nodeTests !== undefined || nodePass !== undefined || nodeFail !== undefined;
 
   const test =
     /(?:\b(?:pytest|py\.test|unittest|vitest|jest|mocha|tox)\b|\bruntests\.py\b|\bmanage\.py\s+test\b|\b(?:npm|pnpm|yarn|bun|go|cargo)\s+(?:run\s+)?test\b|\bnode\b[^\n]*\s--test\b|\bbin[\\/]test\b)/i.test(
@@ -101,7 +102,12 @@ export function classifyCommandReceipt(
     );
   if (toolError || failed) return { kind, outcome: 'failed' };
 
-  const hasPositivePassedCount = /\b[1-9]\d*\s+passed\b/i.test(plain);
+  // Jest and Vitest report suite/file counts separately. A passing file
+  // is not evidence of a passing test when every case was skipped.
+  const testSummary = plain.match(/^\s*Tests:?[ \t]+(\d+[^\r\n]*)$/im)?.[1];
+  const caseCounts =
+    testSummary ?? plain.replace(/^[ \t]*(?:Test (?:Files|Suites)|Snapshots)\b[^\r\n]*/gim, '');
+  const hasPositivePassedCount = /\b[1-9]\d*\s+passed\b/i.test(caseCounts);
   const unittestRanMatch = plain.match(/^Ran\s+(\d+)\s+tests?\b/im);
   const unittestSkippedMatch = plain.match(/^OK\s*\([^)]*skipped=(\d+)/im);
   const unittestAllSkipped =
@@ -114,6 +120,9 @@ export function classifyCommandReceipt(
     (nodeTests === 0 ||
       (nodePass !== undefined && nodePass === 0 && (nodeFail ?? 0) === 0) ||
       unittestAllSkipped ||
+      (testSummary &&
+        !hasPositivePassedCount &&
+        /\b(?:skipped|todo|pending|0 (?:total|passed))\b/i.test(testSummary)) ||
       (!hasPositivePassedCount &&
         /^\s*=*\s*\d+\s+skipped(?:\s+in\s+[\d.]+s)?\s*=*\s*$/im.test(plain)) ||
       /\bno tests? (?:ran|collected|found)\b|\bcollected\s+0\s+(?:items?|tests?)\b|^Ran\s+0\s+tests?\b|^\s*(?:=+\s*)?0 passed\s*(?:=+)?\s*$/im.test(

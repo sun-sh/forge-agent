@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Keep Web Direct test failures open until the same command target and filters pass. An unrelated test, a package script or a successful syntax check can no longer dismiss a different failure. Distinguish baseline failures from failures after a Shell edit when the Git observation is complete.
+- Track passing test invocations against their own workspace versions, including projects without configured checks. Expose matched candidates, skipped tests and missing or stale results through `task.directEvidence` and `result.deliveryState`. Unresolved failures block delivery. Other gaps can finish with `needs_test_evidence` and remain unverified.
+- Show files, Git changes, test targets, configured checks and the execution record on the Web delivery card. Allow an explicit Agent recheck of missing test evidence after configured checks pass. Preserve outstanding failures on adjacent rechecks and require restoration of archived or trashed sessions before continuing.
+- Add `npm run test:direct` and browser coverage for the delivery card, with [reproducible results](docs/evaluations/direct-delivery-2026-12-27.md) from a scripted local provider. Refresh the Chinese and English quick starts with a shipping example and desktop and mobile screenshots.
+
 ## 0.3.2 — 2026-12-25
 
 - Fix order-dependent `DirectEvidenceGate` false passes (`src/task/direct-evidence.ts`): retain unresolved test failures across subsequent unrelated passes, unknown outputs, or zero-test runs until the failing target or a broader suite passes.

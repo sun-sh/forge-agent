@@ -104,6 +104,50 @@ export function reviewStopView(task) {
   if (stop.reason === 'code_defects') return { label: '审阅发现 ' + stop.issueCount + ' 个问题', kind: 'failed', action: 'fix_code', detail: '请根据审阅问题和未满足的验收项修复代码，再运行验证和独立审阅。' };
   return { label: stop.reason === 'invalid_review' ? '审阅结果格式无效' : '审阅执行失败', kind: 'failed', action: 'retry_review', detail: '审阅尚未产生有效结论。请查看执行记录并重试；未将其视为代码缺陷或审阅通过。' };
 }
+// A successful test command is narrower evidence than a configured check or acceptance.
+// Keep old sessions readable without inferring what a historical command selected.
+export function directTestView(task) {
+  if (task?.workflow !== 'direct' || task.status === 'running' || ['answer', 'explore', 'verify'].includes(task.kind)) return null;
+  const evidence = task.directEvidence;
+  const status = evidence?.status ?? task.result?.directTestEvidence;
+  if (!status || status === 'no_code_edits') return null;
+  const candidates = evidence?.affectedTests ?? [];
+  const matches = evidence?.matchedTests ?? [];
+  const first = candidates[0];
+  const next = first ? '请重跑 ' + first + '。' : '请针对本次改动补测。';
+  if (status === 'failed_after_edit') {
+    const command = evidence?.lastFailedCommand;
+    const detail = command && command !== '<redacted command>'
+      ? '修复后重跑 ' + command
+      : '请查看执行记录，修复后重跑失败的测试。';
+    return { label: '仍有测试失败', tone: 'failed', detail };
+  }
+  const freshness = task.verification?.evidence?.freshness;
+  if (evidence?.unconfirmedAfterPass) return { label: '测试结果待确认', tone: 'warning', detail: '无法确认测试时的工作区版本。' + next };
+  if (evidence?.staleAfterPass || status === 'passed_after_edit' && freshness && freshness !== 'current') {
+    return { label: freshness === 'unconfirmed' ? '测试结果待确认' : '测试结果已过期', tone: 'warning', detail: next };
+  }
+  if (status === 'passed_after_edit') {
+    if (!matches.length) return { label: '测试命令通过', tone: 'neutral', detail: '无法确认关联范围。请核对测试内容。' };
+    const extra = matches.length > 1 ? ' 等 ' + matches.length + ' 个文件' : '';
+    const partial = candidates.length > matches.length ? '，另有 ' + (candidates.length - matches.length) + ' 个候选未确认' : '';
+    if (!evidence?.workspaceDigest && !freshness) return { label: '执行时相关测试通过', tone: 'neutral', detail: matches[0] + extra + partial + '。当前版本未确认。' };
+    return { label: '相关测试通过', tone: 'passed', detail: matches[0] + extra + partial };
+  }
+  if (status === 'unmatched_after_edit') {
+    return { label: '相关测试未确认', tone: 'warning', detail: '已有命令通过，未匹配到相关测试。' + next };
+  }
+  if (status === 'zero_tests_after_edit') {
+    return { label: '执行了 0 项测试', tone: 'warning', detail: '请检查跳过条件和筛选范围。' + next };
+  }
+  if (status === 'missing_after_edit' || status === 'untested_no_affected') {
+    if (evidence?.testRunsAfterEdit) return { label: '测试结果无法识别', tone: 'warning', detail: '请核对测试输出。' + next };
+    if (status === 'untested_no_affected') return { label: '未发现相关测试', tone: 'neutral', detail: '可补充用例或手动验证改动。' };
+    return { label: '修改后未运行测试', tone: 'warning', detail: next };
+  }
+  return null;
+}
+
 export function sessionOutcome(data) {
   if (data.task) {
     if (!data.running && (data.task.finalization === 'failed' || data.task.status === 'completed' && (data.error || data.task.error || data.outcome === 'failed'))) return { label: '任务失败 · 收尾或执行异常', kind: 'failed' };
@@ -120,6 +164,10 @@ export function sessionOutcome(data) {
     if (reviewStop && data.task.phase === 'review' && ['needs_attention', 'failed', 'budget_exceeded'].includes(data.task.status)) return { label: reviewStop.label, kind: reviewStop.kind };
     if (data.task.status === 'budget_exceeded') return { label: '执行预算已用尽 · 可继续', kind: 'failed' };
     if (data.task.status === 'interrupted') return { label: '任务中断 · 等待明确继续', kind: 'failed' };
+    const tests = directTestView(data.task);
+    if (tests?.tone === 'failed' && ['completed', 'needs_attention', 'failed'].includes(data.task.status)) {
+      return { label: tests.label + ' · ' + verificationLabel(data.task.verification) + ' · 交付受阻', kind: 'failed' };
+    }
     if (data.task.status === 'needs_attention') return { label: '需要检查 · 尚未通过完成门槛', kind: 'failed' };
     if (data.task.status === 'failed') return { label: data.task.verification?.status === 'failed' ? '验证失败 · 任务未通过' : '任务失败', kind: 'failed' };
     if (data.task.status === 'aborted') return { label: '任务已停止', kind: 'failed' };
@@ -134,6 +182,7 @@ export function sessionOutcome(data) {
       const reviewLabel = data.task.reviewer?.context === 'independent' ? '独立模型审阅通过' : '模型审阅通过';
       const productResult = data.task.result;
       if (productResult?.status === 'blocked') return { label: '需要检查 · 完成证据不完整', kind: 'failed' };
+      if (tests) return { label: tests.label + ' · ' + verificationLabel(verification) + ' · 需求未验收', kind: 'unverified' };
       if (productResult && ['implemented_unverified', 'finished_unverified'].includes(productResult.status)) {
         const behaviorLabel = productResult.behaviorChecks ? ' · 行为检查' + ({ passed: '命令通过', failed: '命令失败', unconfirmed: '未确认', not_run: '未执行', running: '进行中' }[productResult.behaviorChecks] || '未确认') : '';
         const resultReview = productResult.modelReview === 'not_applicable' ? ' · 未启用审阅' : productResult.modelReview === 'passed' ? ' · 独立模型审阅通过' : productResult.modelReview === 'changes_requested' ? ' · 审阅发现待处理问题' : ' · 未进行模型审阅';

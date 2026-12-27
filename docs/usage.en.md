@@ -48,6 +48,15 @@ When there are no concrete issues and the exact, unique acceptance ledger contai
 
 The reviewer receives actual staged, unstaged and untracked text patches, marked when they include pre-existing user work. Limits are 2,000 lines per file and 60,000 patch characters in total. Oversized, binary, sensitive, truncated or HEAD-changing evidence requires manual inspection. Use a Git repository root for complete review evidence. Patches remain in the reviewer's local Pi transcript instead of being copied into every task-counter snapshot.
 
+### Review a change on the delivery card
+
+1. Click a file name to open the file or **查看变更** to review the Git diff. Existing work is marked separately. Changes observed during a task can also come from another program.
+2. Look for a test file or rerun command. A recognizable passing summary and an explicit candidate argument are needed for **相关测试通过**. Partial matches show the remaining candidate count. A package script such as `npm test` alone cannot identify the target. Open **执行记录** to inspect commands, output, project checks and task phases.
+3. Fix failures and rerun the same command with the original selectors and filters. If the result is unconfirmed, stale, unmatched or empty, specify the target explicitly, for example `node --test shipping.test.cjs`. A workspace change can invalidate a previous pass even without `verify`.
+4. In a writable Agent session, select **让 Agent 复查** to recheck the original task. This retains the protected baseline and consumed repairs. It may call the model, execute tools and edit files. Restore archived or trashed sessions first. To run only project verification, use `forge-agent check`.
+
+Direct requests missing evidence or a failed rerun at most once per execution. Remaining gaps are visible. Unresolved test failures block delivery even when project checks pass. A new project without candidates does not prompt solely for their absence. This prompt is counted separately from Planned review follow-up and configured verification retries. Users still need to assess the requested behavior.
+
 ### Protect tests, lockfiles or other project paths
 
 Configure the project's `forge-agent.json`, for example:

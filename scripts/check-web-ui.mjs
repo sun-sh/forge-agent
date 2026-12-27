@@ -2,8 +2,9 @@
 import { respondBehaviorFixture, fixturePhase, seedBehaviorFixture, implementBehaviorFixture } from './test-behavior-protocol.mjs';
 // Real Chromium smoke check with an isolated profile, Pi home and local mock model.
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { launchTestBrowser } from './test-browser.mjs';
+import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, realpath, writeFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -13,9 +14,6 @@ import { startWebConsole } from '../dist/web/server.js';
 import { startOAuthFixture } from '../tests/fixtures/oauth-mcp-server.mjs';
 import handoff from '../tests/fixtures/task-handoff.json' with { type: 'json' };
 
-const candidates = [process.env.FORGE_AGENT_TEST_BROWSER, process.env.PFORGE_TEST_BROWSER, 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/chromium', '/usr/bin/google-chrome'];
-const executable = candidates.find((candidate) => candidate && existsSync(candidate));
-if (!executable) throw new Error('Set FORGE_AGENT_TEST_BROWSER to a Chromium browser executable.');
 const temporary = await mkdtemp(join(tmpdir(), 'pforge-web-smoke-'));
 const project = join(temporary, 'project'), home = join(temporary, 'home');
 const output = resolve('.forge-agent/web-audit');
@@ -97,7 +95,7 @@ saved.appendMessage({ role: 'user', content: '历史会话验收', timestamp: Da
 saved.appendMessage({ role: 'assistant', content: [{ type: 'text', text: '## 历史已恢复\n\n这是独立测试会话。' }], api: 'openai-completions', provider: 'mock', model: 'mock', stopReason: 'stop', timestamp: Date.now(), usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } });
 saved.appendSessionInfo('历史会话验收');
 
-let server, child, socket, captureFailure;
+let server, browser, captureFailure;
 const oauthFixture = await startOAuthFixture();
 const failures = [];
 const screenshots = [];
@@ -106,99 +104,8 @@ try {
   const origin = new URL(server.url).origin;
   const trusted = await fetch(origin + '/api/projects/trust', { method: 'POST', headers: { 'content-type': 'application/json', 'x-pforge-token': server.token }, body: JSON.stringify({ path: project, trusted: false }) });
   assert.equal(trusted.status, 200);
-  const browserProfile = join(temporary, 'browser');
-  await mkdir(browserProfile, { recursive: true });
-  child = spawn(
-    executable,
-    [
-      '--headless=new',
-      ...(process.platform === 'linux' && process.env.CI
-        ? ['--no-sandbox', '--disable-dev-shm-usage', '--disable-software-rasterizer']
-        : []),
-      '--disable-gpu',
-      '--disable-background-networking',
-      '--disable-component-update',
-      '--disable-sync',
-      '--disable-extensions',
-      '--no-first-run',
-      '--no-default-browser-check',
-      '--remote-debugging-port=0',
-      '--user-data-dir=' + browserProfile,
-      'about:blank',
-    ],
-    { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] },
-  );
-  const startupTimeoutMs = process.platform === 'linux' && process.env.CI ? 30000 : 15000;
-  const endpoint = await new Promise((ready, reject) => {
-    let buffer = '';
-    let settled = false;
-    const finish = (fn, value) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      clearInterval(portPoller);
-      fn(value);
-    };
-    const activePortPath = join(browserProfile, 'DevToolsActivePort');
-    const portPoller = setInterval(() => {
-      try {
-        if (!existsSync(activePortPath)) return;
-        const lines = readFileSync(activePortPath, 'utf8').trim().split(/\r?\n/);
-        if (lines.length >= 2 && /^\d+$/.test(lines[0])) {
-          finish(ready, `ws://127.0.0.1:${lines[0]}${lines[1]}`);
-        }
-      } catch {
-        // File may still be written.
-      }
-    }, 200);
-    const timer = setTimeout(
-      () =>
-        finish(
-          reject,
-          new Error(
-            'Headless browser startup timed out' +
-              (buffer ? '\n' + buffer.slice(-800) : ''),
-          ),
-        ),
-      startupTimeoutMs,
-    );
-    child.once('error', (error) => finish(reject, error));
-    child.stderr.on('data', (chunk) => {
-      buffer += chunk;
-      const match = buffer.match(/DevTools listening on (ws:\/\/[^\s]+)/);
-      if (match) finish(ready, match[1]);
-    });
-    child.once('exit', (code, signal) =>
-      finish(
-        reject,
-        new Error(
-          'Browser exited: ' +
-            code +
-            (signal ? ' (' + signal + ')' : '') +
-            (buffer ? '\n' + buffer.slice(-800) : ''),
-        ),
-      ),
-    );
-  });
-  const targets = await (await fetch('http://' + new URL(endpoint).host + '/json/list')).json();
-  socket = new WebSocket(targets.find((target) => target.type === 'page').webSocketDebuggerUrl);
-  await new Promise((ready, reject) => { socket.addEventListener('open', ready, { once: true }); socket.addEventListener('error', reject, { once: true }); });
-  let sequence = 0; const pending = new Map();
-  socket.addEventListener('message', ({ data }) => {
-    const message = JSON.parse(data);
-    if (message.method === 'Runtime.exceptionThrown') failures.push(message.params.exceptionDetails.exception?.description || message.params.exceptionDetails.text);
-    if (!message.id) return;
-    const handler = pending.get(message.id); if (!handler) return;
-    pending.delete(message.id); clearTimeout(handler.timer);
-    if (message.error) handler.reject(new Error(JSON.stringify(message.error))); else handler.resolve(message.result);
-  });
-  const cdp = (method, params = {}) => new Promise((resolveCall, reject) => {
-    const id = ++sequence;
-    const timer = setTimeout(() => { pending.delete(id); reject(new Error(method + ' timed out')); }, 15000);
-    pending.set(id, { resolve: resolveCall, reject, timer }); socket.send(JSON.stringify({ id, method, params }));
-  });
-  const evaluate = async (expression) => { const result = await cdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }); if (result.exceptionDetails) throw new Error(JSON.stringify(result.exceptionDetails)); return result.result.value; };
-  const waitFor = async (expression, timeoutMs = 20000) => { const deadline = Date.now() + timeoutMs; while (Date.now() < deadline) { if (await evaluate(expression)) return; await new Promise((resolveDelay) => setTimeout(resolveDelay, 100)); } throw new Error('Page condition timed out: ' + expression + (expression.includes('mcp-feedback') ? ' · feedback=' + await evaluate("document.getElementById('mcp-feedback')?.textContent || ''") : '')); };
+  browser = await launchTestBrowser(temporary, failures);
+  const { cdp, waitFor, evaluate } = browser;
   const waitHistoryIdle = () => waitFor("!document.getElementById('history-filter').disabled && document.getElementById('session-menu').classList.contains('hidden')");
   const click = (selector) => evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
   const pointerClick = async (selector) => {
@@ -1007,8 +914,7 @@ try {
   try { await captureFailure?.(error); } catch { /* Preserve the original assertion failure. */ }
   throw error;
 } finally {
-  socket?.close();
-  if (child && child.exitCode === null) { child.kill(); await Promise.race([new Promise((done) => child.once('exit', done)), new Promise((done) => setTimeout(done, 3000))]); }
+  await browser?.close();
   await server?.close();
   await oauthFixture.close();
   await new Promise((done) => modelServer.close(done));

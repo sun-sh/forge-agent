@@ -18,4 +18,5 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
+      - run: npm run test:direct
       - run: npm run pack:check

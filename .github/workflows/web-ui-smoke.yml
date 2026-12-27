@@ -6,12 +6,24 @@ on:
     branches: [master]
     paths:
       - 'src/web/**'
+      - 'src/task/**'
+      - 'src/verification/**'
       - 'scripts/check-web-ui.mjs'
+      - 'scripts/check-delivery-ui.mjs'
+      - 'scripts/test-browser.mjs'
+      - 'scripts/test-direct-session.mjs'
+      - 'package.json'
       - '.github/workflows/web-ui-smoke.yml'
   pull_request:
     paths:
       - 'src/web/**'
+      - 'src/task/**'
+      - 'src/verification/**'
       - 'scripts/check-web-ui.mjs'
+      - 'scripts/check-delivery-ui.mjs'
+      - 'scripts/test-browser.mjs'
+      - 'scripts/test-direct-session.mjs'
+      - 'package.json'
       - '.github/workflows/web-ui-smoke.yml'
 
 permissions:
@@ -28,7 +40,6 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run build
       - name: Run headless browser smoke check (with retry)
         run: |
           set -o pipefail

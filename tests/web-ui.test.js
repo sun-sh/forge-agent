@@ -4,7 +4,7 @@ import { JSDOM } from 'jsdom';
 import createDOMPurify from 'dompurify';
 import { marked } from 'marked';
 import { readFile } from 'node:fs/promises';
-import { safeMarkdown, sessionOutcome, verificationLabel, reviewStopView, taskPhaseLabel, taskPhaseSteps, behaviorCheckView } from '../src/web/ui/render.js';
+import { safeMarkdown, sessionOutcome, directTestView, verificationLabel, reviewStopView, taskPhaseLabel, taskPhaseSteps, behaviorCheckView } from '../src/web/ui/render.js';
 import { createSseParser, readEventStream, StreamError } from '../src/web/ui/stream.js';
 import { mountCustomProviders } from '../src/web/ui/providers.js';
 import { mountMcp } from '../src/web/ui/mcp.js';
@@ -222,6 +222,80 @@ describe('safe agent output', () => {
       expect(sessionOutcome({ task: { ...task, verification: protectedCheck } }).kind).toBe('failed');
     }
   });
+  it('keeps test scope, configured checks, artifacts and acceptance separate on the delivery card', async () => {
+    const { window, app } = await client(), find = (id) => window.document.getElementById(id);
+    app.state.sessionId = 'receipts';
+    const verification = {
+      status: 'passed', evidence: { freshness: 'current', workspace: { digest: 'a'.repeat(64) } },
+      report: { passed: true, results: [{ name: '语法检查', passed: true, exitCode: 0 }] },
+    };
+    const task = {
+      id: 'job', kind: 'change', workflow: 'direct', phase: 'complete', status: 'completed', verification,
+      changes: { available: true, files: [
+        { path: 'price.cjs', observed: true }, { path: 'preexisting.js', observed: false },
+      ] },
+    };
+    const states = [
+      ['passed_after_edit', { matchedTests: ['price.test.cjs'] }, '相关测试通过', 'passed'],
+      ['passed_after_edit', {}, '测试命令通过', 'neutral'],
+      ['unmatched_after_edit', { passedTestsAfterEdit: 1 }, '相关测试未确认', 'warning'],
+      ['missing_after_edit', {}, '修改后未运行测试', 'warning'],
+      ['missing_after_edit', { testRunsAfterEdit: 1 }, '测试结果无法识别', 'warning'],
+      ['zero_tests_after_edit', {}, '执行了 0 项测试', 'warning'],
+      ['missing_after_edit', { staleAfterPass: true }, '测试结果已过期', 'warning'],
+      ['missing_after_edit', { unconfirmedAfterPass: true }, '测试结果待确认', 'warning'],
+      ['untested_no_affected', { affectedTests: [] }, '未发现相关测试', 'neutral'],
+      ['failed_after_edit', { lastFailedCommand: 'node --test price.test.cjs' }, '仍有测试失败', 'failed'],
+    ];
+    for (const [status, extra, label, tone] of states) {
+      const directEvidence = { status, affectedTests: ['price.test.cjs'], ...extra };
+      const result = { checks: 'passed', deliveryState: tone === 'warning' ? 'needs_test_evidence' : tone === 'failed' ? 'blocked' : 'ready_for_user_acceptance' };
+      const snapshot = { ...task, directEvidence, result, status: tone === 'failed' ? 'needs_attention' : 'completed' };
+      app.applySnapshot({ id: 'receipts', running: false, task: snapshot, verification, messages: [] });
+      expect(find('delivery-card').classList.contains('hidden')).toBe(false);
+      expect(find('delivery-card').dataset.tone).toBe(tone);
+      expect(find('delivery-test-label').textContent).toBe(label);
+      expect(find('delivery-recheck').classList.contains('hidden')).toBe(!['failed', 'warning'].includes(tone));
+      expect(find('composer-run-note').classList.contains('hidden')).toBe(true);
+      expect(find('run-status-label').textContent).toContain(label);
+      expect(find('delivery-title').textContent).toContain(tone === 'failed' ? '交付受阻' : '需求未验收');
+      expect(find('delivery-validation').textContent).toBe('配置检查通过 · 语法检查');
+      expect(find('delivery-artifacts').textContent).toContain('price.cjs');
+      expect(find('delivery-artifacts').textContent).not.toContain('preexisting.js');
+      expect(find('delivery-test-detail').textContent).toBeTruthy();
+      if (tone !== 'neutral') expect(find('delivery-test-detail').textContent).toContain('price.test.cjs');
+    }
+    find('delivery-changes').click();
+    expect(app.state.changes.reviewView).toBe('changes');
+    find('delivery-record').click();
+    expect(app.state.changes.reviewView).toBe('execution');
+    expect(find('delivery-history').contains(find('verification-report'))).toBe(true);
+    expect(find('delivery-history').contains(find('task-panel'))).toBe(true);
+    app.applySnapshot({ id: 'receipts', running: true, task: { ...task, id: 'another', status: 'running' }, messages: [] });
+    expect(find('delivery-history').childElementCount).toBe(0);
+    expect(find('conversation-view').contains(find('task-panel'))).toBe(true);
+    expect(find('run-status-label').classList.contains('sr-only')).toBe(false);
+    expect(directTestView({ ...task, result: { directTestEvidence: 'unmatched_after_edit' } }).tone).toBe('warning');
+    expect(directTestView({ ...task, directEvidence: { status: 'passed_after_edit', matchedTests: ['a'], affectedTests: ['a', 'b'] } }).detail).toContain('1 个候选未确认');
+  });
+  it('renders untrusted test paths as text and never presents historical passes as fresh', async () => {
+    const { window, app } = await client();
+    app.state.sessionId = 'unsafe-file';
+    const filename = '<img src=x>.test.js';
+    const directEvidence = { status: 'passed_after_edit', affectedTests: [filename], matchedTests: [filename] };
+    const task = { id: 'job', status: 'completed', kind: 'change', workflow: 'direct', phase: 'complete', directEvidence };
+    app.applySnapshot({ id: 'unsafe-file', task, messages: [] });
+    const card = window.document.getElementById('delivery-card');
+    expect(card.textContent).toContain(filename);
+    expect(card.textContent).toContain('当前版本未确认');
+    expect(card.dataset.tone).toBe('neutral');
+    expect(card.querySelector('img')).toBeNull();
+    const verification = { status: 'passed', evidence: { freshness: 'stale' } };
+    app.applySnapshot({ id: 'unsafe-file', task: { ...task, verification }, verification, messages: [] });
+    expect(card.textContent).toContain('测试结果已过期');
+    expect(card.textContent).not.toContain('相关测试通过');
+    expect(card.dataset.tone).toBe('failed');
+  });
   it('shows written artifacts and removes continuation for an implementation with no verify commands', async () => {
     const { window, app } = await client(), find = (id) => window.document.getElementById(id);
     app.state.sessionId = 'delivery'; app.state.project = { path: 'C:\\repo', name: 'repo' };
@@ -307,7 +381,7 @@ async function client(initial = {}) {
     matchMedia: () => reviewMedia,
     marked, DOMPurify: createDOMPurify(window), StreamError, mountCustomProviders, mountMcp, mountSkills, lifecycleUI,
     builtinCommands, filterCommands, parseCommand,
-    safeMarkdown, textContent: (content) => typeof content === 'string' ? content : (content || []).filter((part) => part.type === 'text').map((part) => part.text).join('\n'), sessionOutcome, verificationLabel, reviewStopView, taskPhaseLabel, taskPhaseSteps, behaviorCheckView,
+    safeMarkdown, textContent: (content) => typeof content === 'string' ? content : (content || []).filter((part) => part.type === 'text').map((part) => part.text).join('\n'), sessionOutcome, directTestView, verificationLabel, reviewStopView, taskPhaseLabel, taskPhaseSteps, behaviorCheckView,
     readEventStream: (_url, _token, options) => { streams.push(options); return new Promise((resolve) => options.signal.addEventListener('abort', resolve)); },
     fetch: async (url, init = {}) => {
       requests.push({ url, ...init });

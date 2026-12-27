@@ -1,0 +1,331 @@
+{
+  "protocol": "direct-delivery-v2",
+  "node": "v24.16.0",
+  "os": "win32",
+  "provider": "local fixture",
+  "code": "c147d8c9388e76546527bc261b60d4f52fe7a03ffc3c4253db2de441b4a89add",
+  "harness": "54eaa1eb74c7a080b1bca0a6ef64b8f23e24385b9b27ac27969e7e4a5baa6445",
+  "passedCount": 16,
+  "results": [
+    {
+      "name": "target_then_npm",
+      "actual": {
+        "tests": "failed_after_edit",
+        "status": "needs_attention",
+        "checks": "not_configured",
+        "delivery": "blocked",
+        "nudge": true,
+        "stale": false
+      },
+      "want": {
+        "tests": "failed_after_edit",
+        "status": "needs_attention",
+        "checks": "not_configured",
+        "delivery": "blocked",
+        "nudge": true,
+        "stale": false
+      },
+      "errors": []
+    },
+    {
+      "name": "npm_then_target",
+      "actual": {
+        "tests": "failed_after_edit",
+        "status": "needs_attention",
+        "checks": "not_configured",
+        "delivery": "blocked",
+        "nudge": true,
+        "stale": false
+      },
+      "want": {
+        "tests": "failed_after_edit",
+        "status": "needs_attention",
+        "checks": "not_configured",
+        "delivery": "blocked",
+        "nudge": true,
+        "stale": false
+      },
+      "errors": []
+    },
+    {
+      "name": "target_then_format",
+      "actual": {
+        "tests": "failed_after_edit",
+        "status": "needs_attention",
+        "checks": "not_configured",
+        "delivery": "blocked",
+        "nudge": true,
+        "stale": false
+      },
+      "want": {
+        "tests": "failed_after_edit",
+        "status": "needs_attention",
+        "checks": "not_configured",
+        "delivery": "blocked",
+        "nudge": true,
+        "stale": false
+      },
+      "errors": []
+    },
+    {
+      "name": "format_only",
+      "actual": {
+        "tests": "unmatched_after_edit",
+        "status": "completed",
+        "checks": "not_configured",
+        "delivery": "needs_test_evidence",
+        "nudge": true,
+        "stale": false
+      },
+      "want": {
+        "tests": "unmatched_after_edit",
+        "status": "completed",
+        "checks": "not_configured",
+        "delivery": "needs_test_evidence",
+        "nudge": true,
+        "stale": false
+      },
+      "errors": []
+    },
+    {
+      "name": "no_tests",
+      "actual": {
+        "tests": "missing_after_edit",
+        "status": "completed",
+        "checks": "not_configured",
+        "delivery": "needs_test_evidence",
+        "nudge": true,
+        "stale": false
+      },
+      "want": {
+        "tests": "missing_after_edit",
+        "status": "completed",
+        "checks": "not_configured",
+        "delivery": "needs_test_evidence",
+        "nudge": true,
+        "stale": false
+      },
+      "errors": []
+    },
+    {
+      "name": "all_skipped",
+      "actual": {
+        "tests": "zero_tests_after_edit",
+        "status": "completed",
+        "checks": "not_configured",
+        "delivery": "needs_test_evidence",
+        "nudge": true,
+        "stale": false
+      },
+      "want": {
+        "tests": "zero_tests_after_edit",
+        "status": "completed",
+        "checks": "not_configured",
+        "delivery": "needs_test_evidence",
+        "nudge": true,
+        "stale": false
+      },
+      "errors": []
+    },
+    {
+      "name": "syntax_check",
+      "actual": {
+        "tests": "failed_after_edit",
+        "status": "needs_attention",
+        "checks": "passed",
+        "delivery": "blocked",
+        "nudge": true,
+        "stale": false
+      },
+      "want": {
+        "tests": "failed_after_edit",
+        "status": "needs_attention",
+        "checks": "passed",
+        "delivery": "blocked",
+        "nudge": true,
+        "stale": false
+      },
+      "errors": []
+    },
+    {
+      "name": "configured_target",
+      "actual": {
+        "tests": "failed_after_edit",
+        "status": "failed",
+        "checks": "failed",
+        "delivery": "blocked",
+        "nudge": true,
+        "stale": false
+      },
+      "want": {
+        "tests": "failed_after_edit",
+        "status": "failed",
+        "checks": "failed",
+        "delivery": "blocked",
+        "nudge": true,
+        "stale": false
+      },
+      "errors": []
+    },
+    {
+      "name": "fixed_target",
+      "actual": {
+        "tests": "passed_after_edit",
+        "status": "completed",
+        "checks": "not_configured",
+        "delivery": "unconfigured_unverified",
+        "nudge": false,
+        "stale": false
+      },
+      "want": {
+        "tests": "passed_after_edit",
+        "status": "completed",
+        "checks": "not_configured",
+        "delivery": "unconfigured_unverified",
+        "nudge": false,
+        "stale": false
+      },
+      "errors": []
+    },
+    {
+      "name": "fixed_syntax_check",
+      "actual": {
+        "tests": "passed_after_edit",
+        "status": "completed",
+        "checks": "passed",
+        "delivery": "ready_for_user_acceptance",
+        "nudge": false,
+        "stale": false
+      },
+      "want": {
+        "tests": "passed_after_edit",
+        "status": "completed",
+        "checks": "passed",
+        "delivery": "ready_for_user_acceptance",
+        "nudge": false,
+        "stale": false
+      },
+      "errors": []
+    },
+    {
+      "name": "package_only",
+      "actual": {
+        "tests": "unmatched_after_edit",
+        "status": "completed",
+        "checks": "passed",
+        "delivery": "needs_test_evidence",
+        "nudge": true,
+        "stale": false
+      },
+      "want": {
+        "tests": "unmatched_after_edit",
+        "status": "completed",
+        "checks": "passed",
+        "delivery": "needs_test_evidence",
+        "nudge": true,
+        "stale": false
+      },
+      "errors": []
+    },
+    {
+      "name": "repair_and_rerun",
+      "actual": {
+        "tests": "passed_after_edit",
+        "status": "completed",
+        "checks": "not_configured",
+        "delivery": "unconfigured_unverified",
+        "nudge": false,
+        "stale": false
+      },
+      "want": {
+        "tests": "passed_after_edit",
+        "status": "completed",
+        "checks": "not_configured",
+        "delivery": "unconfigured_unverified",
+        "nudge": false,
+        "stale": false
+      },
+      "errors": []
+    },
+    {
+      "name": "stale_then_format",
+      "actual": {
+        "tests": "unmatched_after_edit",
+        "status": "completed",
+        "checks": "not_configured",
+        "delivery": "needs_test_evidence",
+        "nudge": true,
+        "stale": true
+      },
+      "want": {
+        "tests": "unmatched_after_edit",
+        "status": "completed",
+        "checks": "not_configured",
+        "delivery": "needs_test_evidence",
+        "nudge": true,
+        "stale": true
+      },
+      "errors": []
+    },
+    {
+      "name": "greenfield",
+      "actual": {
+        "tests": "untested_no_affected",
+        "status": "completed",
+        "checks": "not_configured",
+        "delivery": "unconfigured_unverified",
+        "nudge": false,
+        "stale": false
+      },
+      "want": {
+        "tests": "untested_no_affected",
+        "status": "completed",
+        "checks": "not_configured",
+        "delivery": "unconfigured_unverified",
+        "nudge": false,
+        "stale": false
+      },
+      "errors": []
+    },
+    {
+      "name": "baseline_then_shell",
+      "actual": {
+        "tests": "unmatched_after_edit",
+        "status": "completed",
+        "checks": "not_configured",
+        "delivery": "needs_test_evidence",
+        "nudge": true,
+        "stale": false
+      },
+      "want": {
+        "tests": "unmatched_after_edit",
+        "status": "completed",
+        "checks": "not_configured",
+        "delivery": "needs_test_evidence",
+        "nudge": true,
+        "stale": false
+      },
+      "errors": []
+    },
+    {
+      "name": "shell_then_write",
+      "actual": {
+        "tests": "failed_after_edit",
+        "status": "needs_attention",
+        "checks": "not_configured",
+        "delivery": "blocked",
+        "nudge": true,
+        "stale": false
+      },
+      "want": {
+        "tests": "failed_after_edit",
+        "status": "needs_attention",
+        "checks": "not_configured",
+        "delivery": "blocked",
+        "nudge": true,
+        "stale": false
+      },
+      "errors": []
+    }
+  ]
+}

@@ -54,9 +54,11 @@ This is the complete documentation map, organized by reader needs rather than ch
 
 ## 评测档案
 
-评测结果绑定各自记录的代码、模型、协议和预算，不自动代表当前版本。公开入口只保留三个读者最需要的结论：
+每个结果只适用于报告中记录的代码、模型、协议和预算。按要回答的问题选择入口。
 
-- [评测摘要](evaluation.md) — 当前发布边界、工程证据与真实模型结论。
+- [评测摘要](evaluation.md) — 区分开发版工程回归、已发布版本验证和历史模型评测。
+- [Web Direct 交付回归](evaluations/direct-delivery-2026-12-27.md) — 本机脚本驱动 Pi 工具，逐项比较 16 个场景下的测试与交付状态。
+- [Direct 与关闭扩展的 Forge 对照](evaluations/direct-vs-bare-pi-2026-12-24.md) — 真实模型在三个仓库上的比较，保留双方的失败记录。
 - [SWE-bench 三组比较](evaluations/swebench-ablation-2026-11-12.md) — 真实仓库任务的历史对照，结果绑定旧代码。
 - [最终 reviewer 边界实验](evaluations/reviewer-boundary-2026-11-16.md) — reviewer 机制冻结前的最后资格实验。
 

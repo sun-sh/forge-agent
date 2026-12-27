@@ -60,7 +60,27 @@
          <div class="history-notice hidden" id="history-notice" role="status"><span id="history-notice-text"></span><button type="button" class="text-button" id="restore-conversation">恢复会话</button></div>
          <details class="verification-report hidden" id="verification-report"><summary id="verification-summary">验证报告</summary><pre id="verification-output"></pre></details>
          <details class="task-panel hidden" id="task-panel" aria-label="任务进度"><summary class="task-panel-summary"><span class="task-summary-phase" id="task-summary-phase">任务进度</span><span class="task-summary-note" id="task-summary-note"></span><span id="task-summary-usage" class="task-summary-usage"></span></summary><div class="task-panel-content"><ol class="task-steps" id="task-steps"></ol><div class="task-panel-bottom"><span id="task-note" role="status"></span><button type="button" class="text-button" id="open-execution">执行记录 ↗</button></div><div class="task-budget hidden" id="task-budget" role="status"></div></div></details>
-         <section class="delivery-card hidden" id="delivery-card" aria-label="交付结果"><div class="delivery-heading"><div><span class="kicker">DELIVERY</span><strong id="delivery-title">本次交付</strong></div><div class="delivery-actions"><button type="button" class="button quiet small hidden" id="delivery-recheck">重新验证</button><button type="button" class="button quiet small" id="delivery-open-files">查看文件</button></div></div><div class="delivery-artifacts" id="delivery-artifacts"></div><p class="delivery-validation" id="delivery-validation"></p></section>
+         <section class="delivery-card hidden" id="delivery-card" aria-label="交付结果">
+           <div class="delivery-heading">
+             <strong id="delivery-title">本次交付</strong>
+             <div class="delivery-actions">
+               <button type="button" class="text-button hidden" id="delivery-recheck" title="由 Agent 继续检查任务，可能再次调用模型">让 Agent 复查</button>
+               <button type="button" class="text-button" id="delivery-open-files">查看文件</button>
+               <button type="button" class="text-button" id="delivery-changes">查看变更</button>
+             </div>
+           </div>
+           <div class="delivery-artifacts" id="delivery-artifacts"></div>
+           <div class="delivery-evidence">
+             <div class="delivery-tests hidden" id="delivery-tests">
+               <strong id="delivery-test-label"></strong>
+               <span id="delivery-test-detail"></span>
+             </div>
+             <div class="delivery-checks">
+               <span id="delivery-validation"></span>
+               <button type="button" class="text-button" id="delivery-record">执行记录 ↗</button>
+             </div>
+           </div>
+         </section>
          <div class="extension-widgets" id="extension-widgets"></div>
         <div class="timeline" id="timeline"></div>
           <form class="composer followup" id="followup-form">
@@ -90,7 +110,7 @@
       <aside class="changes-panel hidden" id="changes-panel" aria-labelledby="changes-heading">
         <div class="changes-header"><div class="changes-title"><h2 id="changes-heading">工作区</h2><span id="changes-count"></span></div><div class="changes-actions"><button type="button" class="button quiet small" id="refresh-changes">刷新</button><button type="button" class="icon-button" id="changes-close" aria-label="收起工作区" title="收起工作区">×</button></div></div>
         <div class="changes-tabs" id="changes-tabs" role="tablist" aria-label="工作区视图"><button type="button" class="active" data-review-view="changes" role="tab" aria-selected="true">变更</button><button type="button" data-review-view="files" role="tab" aria-selected="false">文件</button><button type="button" data-review-view="terminal" role="tab" aria-selected="false">终端</button><button type="button" data-review-view="execution" role="tab" aria-selected="false">执行</button></div>
-        <section class="execution-view hidden" data-review-panel="execution" role="tabpanel" aria-label="执行记录"><div id="task-plan"></div><div id="task-review"></div><details id="task-evidence" open><summary>阶段与工具记录</summary><div id="task-phase-history"></div><div id="execution-timeline" aria-live="polite"></div></details></section>
+        <section class="execution-view hidden" data-review-panel="execution" role="tabpanel" aria-label="执行记录"><div id="delivery-history"></div><div id="task-plan"></div><div id="task-review"></div><details id="task-evidence" open><summary>阶段与工具记录</summary><div id="task-phase-history"></div><div id="execution-timeline" aria-live="polite"></div></details></section>
         <section data-review-panel="changes" role="tabpanel"><p class="changes-note" id="changes-note" role="status">正在读取 Git 状态…</p><details class="checkpoint-section" id="checkpoint-panel"><summary>执行检查点</summary></details><div class="changes-files" id="changes-files" role="group" aria-label="变更文件"></div><section class="changes-preview" id="changes-preview" aria-label="文件差异" aria-busy="false"><div class="changes-diff-header"><span id="changes-file-name">文件差异</span></div><pre id="changes-diff" tabindex="0" aria-label="文件差异内容">选择文件查看差异。</pre></section></section>
         <section class="review-files-view hidden" data-review-panel="files" role="tabpanel"><div class="review-file-toolbar"><input id="review-file-search" type="search" placeholder="搜索项目文件" autocomplete="off"><button type="button" class="button quiet small" id="refresh-project-files">刷新</button></div><div class="review-file-layout"><div id="review-file-list" role="listbox" aria-label="项目文件"></div><pre id="review-file-content" tabindex="0" aria-label="项目文件内容">选择文件查看内容。</pre></div></section>
         <section class="review-terminal-view hidden" data-review-panel="terminal" role="tabpanel"><p class="changes-note">由你明确输入并执行命令。终端使用当前项目根目录，项目需要已信任；Agent 运行期间会锁定。</p><form id="review-terminal-form"><textarea id="review-terminal-command" rows="3" placeholder="例如：npm test -- --runInBand"></textarea><div class="review-terminal-actions"><label>超时 <select id="review-terminal-timeout"><option value="10000">10 秒</option><option value="30000" selected>30 秒</option><option value="60000">60 秒</option><option value="120000">120 秒</option></select></label><button type="submit" class="button primary small" id="run-review-terminal">执行</button></div></form><pre id="review-terminal-output" tabindex="0" aria-label="终端输出">等待执行。</pre></section>

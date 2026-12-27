@@ -86,14 +86,13 @@ import {
 import { executionTimeline } from '../task/timeline.js';
 import { publicTask } from '../task/result.js';
 import { reviewCommandEvidence } from '../task/review-evidence.js';
-import { evaluateDirectEvidence } from '../task/direct-evidence.js';
+import { refreshDirectEvidence } from '../task/direct-evidence.js';
 import { InspectReadGuard } from '../task/inspect-guard.js';
-import { discoverAffectedTests } from '../verification/test-discovery.js';
 import {
   createBudgetGuardExtension,
   createDirectEvidenceExtension,
   createDirectEvidenceTracker,
-  evaluateDirectWorkspaceFreshness,
+  collectWebDirectEvidence,
   resetDirectEvidenceTracker,
   type DirectEvidenceTracker,
 } from './session-extensions.js';
@@ -677,7 +676,7 @@ export async function startWebConsole(
     return {
       id: session.id,
       project: session.project,
-      title: session.manager.getSessionName?.() ?? session.title,
+      title: session.manager.getSessionName?.() ?? (session.title || sessionTitle(session.manager)),
       sessionFile: session.manager.getSessionFile?.(),
       history: historyState(session.manager),
       fork: forkOrigin(session.manager),
@@ -758,6 +757,9 @@ export async function startWebConsole(
         !reason &&
         !records.some(
           (record) =>
+            (record.state.directEvidence?.workspaceDigest &&
+              !record.state.directEvidence.staleAfterPass &&
+              !record.state.directEvidence.unconfirmedAfterPass) ||
             record.state.verification?.evidence?.freshness === 'current' ||
             (record.state.verification?.report && !record.state.verification.evidence),
         ) &&
@@ -792,6 +794,12 @@ export async function startWebConsole(
         if (invalidation && next.evidence)
           next.evidence = invalidateEvidence(next.evidence, invalidation);
         const task = withTaskEvidence(current.state, next);
+        if (task.directEvidence)
+          task.directEvidence = refreshDirectEvidence(
+            task.directEvidence,
+            workspace.digest,
+            Boolean(invalidation),
+          );
         if (JSON.stringify(task) === JSON.stringify(current.state)) continue;
         task.updatedAt = new Date().toISOString();
         const owner = live.find((session) => session.controller.state?.id === task.id);
@@ -1212,7 +1220,7 @@ export async function startWebConsole(
   async function createSession(
     projectInput = root,
     sessionFile?: string,
-    title = 'New conversation',
+    title = '',
     selectedModel?: string,
     selectedThinking?: string,
     selectedMode?: WebMode,
@@ -1468,43 +1476,12 @@ export async function startWebConsole(
       !['answer', 'explore', 'verify'].includes(task.kind ?? '') &&
       session.session
     ) {
-      const shellTools = new Set(
-        session.session
-          .getAllTools()
-          .filter(
-            (tool) =>
-              tool.sourceInfo.source === 'builtin' &&
-              (tool.name === 'bash' || tool.name === 'powershell'),
-          )
-          .map((tool) => tool.name),
-      );
-      const freshness = await evaluateDirectWorkspaceFreshness(
+      task.directEvidence = await collectWebDirectEvidence(
         session.project,
+        task,
+        session.manager.getBranch(),
+        session.session.getAllTools(),
         session.directEvidenceTracker,
-      );
-      const extraPaths = [
-        ...(task.artifacts ?? []).map((item) => item.path),
-        ...(task.changes?.files.filter((file) => file.observed).map((file) => file.path) ?? []),
-        ...freshness.shellEditedCodePaths,
-      ];
-      const entries = session.manager.getBranch();
-      const initial = evaluateDirectEvidence(entries, task.id, shellTools, [], extraPaths, {
-        projectRoot: session.project,
-        staleAfterLastPass: freshness.staleAfterLastPass,
-      });
-      const affected = initial.editedCodeFiles.length
-        ? await discoverAffectedTests(session.project, initial.editedCodeFiles)
-        : [];
-      task.directEvidence = evaluateDirectEvidence(
-        entries,
-        task.id,
-        shellTools,
-        affected,
-        initial.editedCodeFiles,
-        {
-          projectRoot: session.project,
-          staleAfterLastPass: freshness.staleAfterLastPass,
-        },
       );
     }
   }
@@ -1665,7 +1642,11 @@ export async function startWebConsole(
               {
                 customType: 'pforge.task_resume',
                 content:
-                  'HOST CONTINUATION: Continue the interrupted task already present in this conversation from the current workspace. Do not repeat the original user request as a new message, do not replay completed tool calls, and do not stop merely because a previous attempt was interrupted. Inspect only what is needed and continue toward the original requested result.',
+                  previousTask?.directEvidence &&
+                  previousTask.status !== 'interrupted' &&
+                  previousTask.status !== 'aborted'
+                    ? 'HOST RECHECK: Recheck the original task against the current workspace. Inspect previous failures, run the relevant tests explicitly, and rerun each failed target after any necessary fixes. Preserve protected files. Report remaining gaps and do not claim user acceptance.'
+                    : 'HOST CONTINUATION: Continue the interrupted task already present in this conversation from the current workspace. Do not repeat the original user request as a new message, do not replay completed tool calls, and do not stop merely because a previous attempt was interrupted. Inspect only what is needed and continue toward the original requested result.',
                 display: false,
               },
               { triggerTurn: true },
@@ -1992,6 +1973,7 @@ export async function startWebConsole(
     openingCount++;
     try {
       const session = await openTaskSession(record);
+      historyWritable(session);
       if (session.running || session.busy || session.task)
         throw new HttpError(409, '任务已经在运行');
       if (!session.session || session.readOnly || session.mode !== 'agent')
@@ -2001,6 +1983,7 @@ export async function startWebConsole(
         throw new HttpError(409, '任务记录与会话历史不一致，请从会话中重新检查');
       const validationUnconfigured =
         previous.validation === 'unconfigured' || isVerificationUnconfigured(previous.verification);
+      const needsTests = publicTask(previous).result.deliveryState === 'needs_test_evidence';
       const allowed =
         action === 'resume'
           ? ['interrupted', 'aborted', 'budget_exceeded']
@@ -2010,7 +1993,7 @@ export async function startWebConsole(
               'failed',
               'needs_attention',
               'budget_exceeded',
-              ...(validationUnconfigured ? ['completed'] : []),
+              ...(validationUnconfigured || needsTests ? ['completed'] : []),
             ];
       if (!allowed.includes(previous.status))
         throw new HttpError(
@@ -2565,7 +2548,7 @@ export async function startWebConsole(
         let task =
           live?.controller.state ??
           (indexed && sameSessionPath(indexed.sessionFile, path) ? indexed.state : restored);
-        if (!live && !indexed && task?.verification)
+        if (!live && !indexed && task?.verification) {
           task = withTaskEvidence(
             task,
             refreshVerificationEvidence(
@@ -2579,6 +2562,9 @@ export async function startWebConsole(
               task.verification.evidence?.configHash ?? verificationConfigHash([]),
             ),
           );
+          if (task.directEvidence)
+            task.directEvidence = refreshDirectEvidence(task.directEvidence, undefined);
+        }
         attachment(
           response,
           200,
@@ -2684,7 +2670,7 @@ export async function startWebConsole(
               createSession(
                 project,
                 key,
-                typeof input.title === 'string' ? input.title : 'New conversation',
+                typeof input.title === 'string' ? input.title : undefined,
                 typeof input.model === 'string' ? input.model : undefined,
                 typeof input.thinkingLevel === 'string' ? input.thinkingLevel : undefined,
                 input.mode,

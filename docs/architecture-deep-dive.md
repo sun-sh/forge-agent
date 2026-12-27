@@ -98,6 +98,14 @@ Forge 自己的写入路径使同项目会话与任务索引中的证据失效�
 
 源码：[证据观察](../src/verification/evidence.ts)、[验证门禁](../src/verification/pi-extension.ts)。验收：[证据单测](../tests/verification-evidence.test.ts)、[Web 撤销、应用与失效](../tests/web-evidence.test.ts)。
 
+### Web Direct 如何保留失败
+
+Pi 负责执行工具。[Web 扩展](../src/web/session-extensions.ts)在测试通过时以工具调用 ID 记录当时的工作区摘要。收尾前和最终结算复用同一个采集函数，使用任务开始前的 Git 基线排除已有修改。如果首次内置代码编辑之前测试失败，扩展会核对当时的 Git 变化。在清单完整且 HEAD 未改变时，工具回执的 `details.forgeDirectChange` 记录一个已变更的代码路径，或用 `null` 表示尚未观察到代码改动。这让复查可以区分原有失败与 Shell 修改后的失败。缺少可靠基线时不补造该标记。
+
+[测试记录](../src/task/direct-evidence.ts)按当前 Pi 分支和相邻 `resumeOf` 回溯，按显式编辑划分先后次序。[命令匹配](../src/task/direct-test-command.ts)保留参数边界、大小写和筛选条件，通过同一命令才能消除对应失败。另一个命令通过不会更新旧目标的摘要。无法完整观察时保留待确认状态。结果读取时，工作区变化可让已保存的通过记录失效，即使项目没有配置 `verify`。
+
+自动追问最多一次。未解决失败阻断交付，其他测试缺口作为 `needs_test_evidence` 返回。手动复查需要用户操作，沿用原始基线和已消耗修复次数。见[API 字段和示例](task-results.md#中文)、[回归测试](../tests/direct-evidence.test.ts)与[浏览器脚本](../scripts/check-delivery-ui.mjs)。
+
 ## 4. 多任务与多 Agent 是两种调度
 
 | 维度 | 用户任务队列 | 父任务内部的子 Agent |

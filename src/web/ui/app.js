@@ -1,6 +1,6 @@
 import { marked } from '/vendor/marked.js';
 import DOMPurify from '/vendor/purify.js';
-import { safeMarkdown, textContent, sessionOutcome, verificationLabel, reviewStopView, taskPhaseLabel, taskPhaseSteps, behaviorCheckView } from './render.js';
+import { safeMarkdown, textContent, sessionOutcome, directTestView, verificationLabel, reviewStopView, taskPhaseLabel, taskPhaseSteps, behaviorCheckView } from './render.js';
 import { readEventStream, StreamError } from './stream.js';
 import { mountCustomProviders } from './providers.js';
 import { mountMcp } from './mcp.js';
@@ -214,10 +214,11 @@ function renderTasks() {
   list.innerHTML = tasks.map((task) => {
     const running = task.status === 'running';
     const validationUnconfigured = implementationWithoutChecks(task);
-    const retryable = ['interrupted', 'aborted', 'failed', 'needs_attention', 'budget_exceeded'].includes(task.status) && !validationUnconfigured;
-    const action = task.status === 'failed' || task.status === 'needs_attention' || task.status === 'budget_exceeded' ? 'recheck' : 'resume';
-    const statusLabel = task.status === 'completed' ? sessionOutcome({ task }).label : TASK_STATUS_LABELS[task.status] || task.status;
-    return '<article class="task-card"><button type="button" class="task-card-main" data-open-task="' + esc(task.id) + '"><strong>' + esc(task.prompt || '未命名任务').slice(0, 180) + '</strong><small>' + esc(shortPath(task.project)) + ' · ' + esc(statusLabel) + ' · ' + esc(formatTime(task.updatedAt)) + '</small><span>' + esc(validationUnconfigured ? '文件已写入项目，可打开会话查看交付。' : task.error || (task.phase ? '当前阶段：' + (TASK_LABELS[task.phase] || task.phase) : '')) + '</span></button><div class="task-card-actions">' + (running ? '<button type="button" class="button quiet small" data-task-action="stop" data-task-id="' + esc(task.id) + '">停止</button>' : retryable ? '<button type="button" class="button quiet small" data-task-action="' + action + '" data-task-id="' + esc(task.id) + '">' + (action === 'recheck' ? '重新检查' : '继续') + '</button>' : '') + '</div></article>';
+    const needsTests = task.result?.deliveryState === 'needs_test_evidence';
+    const retryable = needsTests || ['interrupted', 'aborted', 'failed', 'needs_attention', 'budget_exceeded'].includes(task.status) && !validationUnconfigured;
+    const action = needsTests || task.status === 'failed' || task.status === 'needs_attention' || task.status === 'budget_exceeded' ? 'recheck' : 'resume';
+    const statusLabel = task.status === 'completed' || directTestView(task) ? sessionOutcome({ task }).label : TASK_STATUS_LABELS[task.status] || task.status;
+    return '<article class="task-card"><button type="button" class="task-card-main" data-open-task="' + esc(task.id) + '"><strong>' + esc(task.prompt || '未命名任务').slice(0, 180) + '</strong><small>' + esc(shortPath(task.project)) + ' · ' + esc(statusLabel) + ' · ' + esc(formatTime(task.updatedAt)) + '</small><span>' + esc(needsTests ? directTestView(task)?.detail || '请补充相关测试。' : validationUnconfigured ? '文件已写入项目，可打开会话查看交付。' : task.error || (task.phase ? '当前阶段：' + (TASK_LABELS[task.phase] || task.phase) : '')) + '</span></button><div class="task-card-actions">' + (running ? '<button type="button" class="button quiet small" data-task-action="stop" data-task-id="' + esc(task.id) + '">停止</button>' : retryable ? '<button type="button" class="button quiet small" data-task-action="' + action + '" data-task-id="' + esc(task.id) + '">' + (action === 'recheck' ? '让 Agent 复查' : '继续') + '</button>' : '') + '</div></article>';
   }).join('') || '<p class="settings-note">暂无任务。</p>';
 }
 async function loadTasks() {
@@ -267,12 +268,30 @@ async function activateTaskSession(id) {
   try { const data = await api('/api/sessions/' + id); adoptSessionView(data); restoreDraft(); connect(data.id); showChat(); renderProjects(); closeTasks(); }
   finally { state.loadingSession = false; setRunning(state.running); }
 }
+const pendingRechecks = new Set();
 async function taskAction(id, action) {
+  if (action === 'recheck') {
+    if (pendingRechecks.has(id)) return;
+    pendingRechecks.add(id);
+    renderRecheckControl();
+  }
   try {
     const result = await api('/api/tasks/' + encodeURIComponent(id) + '/' + action, { method: 'POST', body: '{}' });
     if (result.sessionId) await activateTaskSession(result.sessionId);
-    await loadTasks(); toast(action === 'stop' ? '任务已停止' : action === 'recheck' ? '任务已重新检查' : '任务已继续');
+    await loadTasks(); toast(action === 'stop' ? '任务已停止' : action === 'recheck' ? '已启动 Agent 复查' : '任务已继续');
   } catch (error) { toast(error.message, 'error'); await loadTasks(); }
+  finally {
+    if (action === 'recheck') { pendingRechecks.delete(id); renderRecheckControl(); }
+  }
+}
+function renderRecheckControl() {
+  const task = state.task, button = $('delivery-recheck');
+  const allowed = task?.id && (implementationWithoutChecks(task) || task.result?.deliveryState === 'needs_test_evidence'
+    || ['needs_attention', 'failed'].includes(task.status) && directTestView(task));
+  const busy = pendingRechecks.has(task?.id);
+  button.classList.toggle('hidden', !allowed || state.readOnly || historyReadOnly() || state.mode !== 'agent');
+  button.disabled = !allowed || busy || historyLocked();
+  button.setAttribute('aria-busy', String(busy));
 }
 const composerHeightKey = 'forge.composerHeight.v1';
 const savedComposerHeight = stored(composerHeightKey, null);
@@ -346,7 +365,10 @@ function renderComposerControl() {
   const status = $('composer-control-status');
   status.textContent = stopping ? '正在停止…' : '';
   status.classList.toggle('hidden', !stopping);
-  const interrupted = !showStop && !resuming && state.task && continuationKind() === 'task';
+  renderRecheckControl();
+  const onCard = state.task?.status === 'needs_attention' && state.task.phase === 'complete'
+    && directTestView(state.task)?.tone === 'failed' && ['passed', 'not_configured'].includes(state.task.result?.checks);
+  const interrupted = !onCard && !showStop && !resuming && state.task && continuationKind() === 'task';
   $('composer-run-note').classList.toggle('hidden', !interrupted);
   if (interrupted) {
     const task = state.task;
@@ -405,6 +427,7 @@ function setProject(project) {
   const changed = !samePath(state.project?.path, project?.path);
   state.project = project ? { ...state.projects.find((item) => samePath(item.path, project.path)), ...project, name: project.name || shortPath(project.path) } : null;
   $('current-project-name').textContent = state.project ? state.project.name : '新对话';
+  $('current-project-name').title = state.project?.path || '';
   $('current-project-path').textContent = state.project ? state.project.path : '未选择项目 · 发送时自动创建';
   $('project-selector-label').textContent = state.project ? state.project.name : '自动创建项目';
   $('followup-project-label').textContent = state.project ? state.project.name : '当前项目';
@@ -1328,26 +1351,56 @@ async function changeWorkflow(value, applying = false) {
 function renderDelivery(task) {
   const card = $('delivery-card');
   if (!card) return;
-  const artifacts = Array.isArray(task?.artifacts) ? task.artifacts : [];
+  const files = new Map((task?.artifacts ?? []).map((item) => [item.path, item.operation]));
+  for (const file of task?.changes?.files ?? []) {
+    if (file.observed && !files.has(file.path)) files.set(file.path, 'observed');
+  }
+  const tests = directTestView(task);
   const unconfigured = implementationWithoutChecks(task);
   const implementation = task && !['answer', 'explore', 'verify'].includes(task.kind || '')
-    && (task.kind === 'change' || artifacts.length || task.changes?.files?.some((file) => file.observed));
-  const visible = Boolean(implementation && (artifacts.length || unconfigured || task.status === 'completed' && task.phase === 'complete'));
+    && !['ask', 'plan'].includes(task.mode) && (task.kind === 'change' || files.size || tests);
+  const visible = Boolean(implementation && (files.size || tests || unconfigured || task.status === 'completed' && task.phase === 'complete'));
   card.classList.toggle('hidden', !visible);
+  // Direct already summarizes both panels on the card. Keep their original
+  // details (and expanded state) a click away in the execution view.
+  const history = $('delivery-history');
+  if (visible && tests) {
+    if (!history.childElementCount) history.append($('verification-report'), $('task-panel'));
+  } else if (history.childElementCount) {
+    card.before($('verification-report'), $('task-panel'));
+  }
   if (!visible) return;
-  $('delivery-title').textContent = task.status === 'running' ? '正在生成文件' : task.status === 'completed' && !task.error && ['done', 'unverified'].includes(sessionOutcome({ task }).kind) ? '文件已生成 · 需求未验收' : '本次文件 · 任务尚未完成';
-  $('delivery-artifacts').innerHTML = artifacts.length ? artifacts.map((artifact) => '<button type="button" class="delivery-artifact" data-open-artifact="' + esc(artifact.path) + '" title="打开 ' + esc(artifact.path) + '">' + icon('file') + '<span><strong>' + esc(artifact.path) + '</strong><small>' + (artifact.operation === 'write' ? '写入文件' : '修改文件') + '</small></span><span class="delivery-artifact-open">打开</span></button>').join('') : '<p class="delivery-empty">本次没有捕获到文件路径。可打开右侧“文件”面板浏览项目。</p>';
-  $('delivery-validation').textContent = unconfigured ? '自动验证：未配置。下方文件来自本次工具操作，可打开查看；配置 verify 后可以重新检查。需求是否满足尚未确认。' : task.status === 'running' ? '正在等待执行完成。' : verificationLabel(task.verification) + '。检查范围由配置的命令决定，具体命令与输出见执行记录。需求是否满足尚未确认。';
+
+  const running = task.status === 'running';
+  const blocked = !running && (task.status !== 'completed' || sessionOutcome({ task }).kind === 'failed');
+  card.dataset.tone = blocked ? 'failed' : tests?.tone ?? 'neutral';
+  $('delivery-title').textContent = running ? '正在修改文件'
+    : blocked ? '交付受阻 · 任务尚未完成'
+    : tests ? '执行结束 · 需求未验收' : '文件已生成 · 需求未验收';
+  $('delivery-artifacts').innerHTML = [...files].map(([path, operation]) => {
+    const label = operation === 'write' ? '写入' : operation === 'edit' ? '修改' : '观察到变更';
+    return '<button type="button" class="delivery-artifact" data-open-artifact="' + esc(path) + '" title="打开 ' + esc(path) + '">' + icon('file') + '<strong>' + esc(path) + '</strong><small>' + label + '</small></button>';
+  }).join('') || '<p class="delivery-empty">没有记录到文件路径，可在右侧查看项目。</p>';
+
+  $('delivery-tests').classList.toggle('hidden', !tests);
+  $('delivery-tests').dataset.tone = tests?.tone ?? 'neutral';
+  $('delivery-test-label').textContent = tests?.label ?? '';
+  $('delivery-test-detail').textContent = tests?.detail ?? '';
+  const checkNames = task.verification?.report?.results?.map((item) => item.name).filter(Boolean) ?? [];
+  const check = verificationLabel(task.verification);
+  $('delivery-validation').textContent = running ? '正在等待执行完成。'
+    : tests ? check + (checkNames.length ? ' · ' + checkNames.join('、') : '')
+    : unconfigured ? '未配置自动验证。可在项目中配置 verify，再让 Agent 复查。'
+    : check + '。检查范围由配置的命令决定，具体命令与输出见执行记录。需求是否满足尚未确认。';
   $('delivery-open-files').disabled = !state.project;
-  $('delivery-recheck').classList.toggle('hidden', !unconfigured || !task.id);
-  $('delivery-recheck').disabled = !unconfigured || !task.id || state.running || state.loadingSession || state.sending || Boolean(state.runControl);
+  $('delivery-changes').classList.toggle('hidden', !task.changes?.available);
+  renderRecheckControl();
 }
 function openArtifactFile(path) {
   if (!state.project) { toast('当前会话没有绑定项目', 'warning'); return; }
   state.changes.selectedProjectFile = path;
   state.changes.reviewView = 'files';
   toggleChanges(true);
-  void loadProjectFiles(path);
 }
 function renderTask(task) {
   const identity = state.sessionId + ':' + (task?.id || ''), changedTask = timelineIdentity !== identity;
@@ -1364,7 +1417,7 @@ function renderTask(task) {
   const visited = new Set((task.phases || []).map((item) => item.phase));
   $('task-steps').innerHTML = phases.map((item, i) => '<li class="' + (i === current ? 'current' : i < current ? task.status === 'completed' && item.phase === 'review' && !visited.has('review') ? 'skipped' : 'finished' : '') + '"' + (i === current ? ' aria-current="step"' : '') + '><span>' + (i < current ? task.status === 'completed' && item.phase === 'review' && !visited.has('review') ? '—' : '✓' : i + 1) + '</span>' + taskPhaseLabel(item.phase, item.checkRole) + '</li>').join('');
   const reviewStatus = reviewStopView(task);
-  const compactStatus = task.status === 'running' ? (task.workflow === 'direct' ? '自适应执行中' : '正在' + phaseLabel) : reviewStatus && task.phase === 'review' ? reviewStatus.label : task.status === 'completed' ? sessionOutcome({ task }).label : TASK_STATUS_LABELS[task.status] || '需要检查';
+  const compactStatus = task.status === 'running' ? (task.workflow === 'direct' ? '自适应执行中' : '正在' + phaseLabel) : reviewStatus && task.phase === 'review' ? reviewStatus.label : task.status === 'completed' || directTestView(task) ? sessionOutcome({ task }).label : TASK_STATUS_LABELS[task.status] || '需要检查';
   $('task-summary-phase').textContent = phaseLabel || '任务进度';
   $('task-summary-note').textContent = compactStatus + (task.repairs ? ' · 修复 ' + task.repairs + ' 次' : '');
   $('task-note').textContent = task.status === 'running' ? (task.progress?.status === 'warned' ? task.progress.reason : compactStatus) + (task.repairs ? ' · 修复 ' + task.repairs + ' 次' : '') : reviewStatus && task.phase === 'review' ? reviewStatus.detail + (task.error ? '\n' + task.error : '') : task.error || sessionOutcome({ task }).label;
@@ -1613,6 +1666,7 @@ function restoreDraft() {
 function renderRunStatus(data = state) {
   const outcome = sessionOutcome(data);
   $('run-status-label').textContent = outcome.label;
+  $('run-status-label').classList.toggle('sr-only', Boolean(directTestView(data.task)) && outcome.kind === 'unverified' && data.task?.status === 'completed');
   $('run-status-dot').className = 'status-dot ' + outcome.kind;
 }
 function applySnapshot(data) {
@@ -1686,7 +1740,7 @@ function handleEvent(event) {
   if (event.type === 'extension_widget') { if (event.lines) state.widgets.set(event.key, event.lines.join('\n')); else state.widgets.delete(event.key); $('extension-widgets').textContent = [...state.widgets.values()].join('\n'); return; }
   if (event.type === 'extension_ui_notify') { toast(event.message, event.level); return; }
   if (event.type === 'pforge_mcp_changed') { toast('MCP 配置已更新，空闲会话已重新加载；列表可点击刷新', 'info'); return; }
-  if (event.type === 'pforge_status') { $('run-status-label').textContent = event.text || '准备就绪'; return; }
+  if (event.type === 'pforge_status') { $('run-status-label').classList.remove('sr-only'); $('run-status-label').textContent = event.text || '准备就绪'; return; }
   if (event.type === 'pforge_error') { setRunning(false); state.error = event.error; state.outcome = 'failed'; renderRunStatus(); toast(event.error, 'error'); }
   if (event.type === 'compaction_start') { state.compacting = true; state.context = { ...state.context, error: null }; setRunning(state.running); }
   if (event.type === 'compaction_end') { state.compacting = false; state.context = { ...state.context, error: event.errorMessage, compacting: false }; setRunning(state.running); }
@@ -2531,6 +2585,8 @@ $('deny-button').addEventListener('click', () => submitUi(true));
 $('approval-options').addEventListener('click', (event) => { const option = event.target.closest('[data-ui-option]'); if (!option || !state.uiRequest) return; state.uiRequest.selectedValue = option.dataset.uiOption; $('allow-button').disabled = false; [...$('approval-options').children].forEach((item) => item.classList.toggle('selected', item === option)); });
 $('tasks-button').addEventListener('click', openTasks);
 $('delivery-recheck').addEventListener('click', () => { if (state.task?.id) void taskAction(state.task.id, 'recheck'); });
+$('delivery-changes').addEventListener('click', () => { state.changes.reviewView = 'changes'; toggleChanges(true); });
+$('delivery-record').addEventListener('click', () => { state.changes.reviewView = 'execution'; toggleChanges(true); });
 $('delivery-open-files').addEventListener('click', () => { state.changes.reviewView = 'files'; toggleChanges(true); });
 $('delivery-card').addEventListener('click', (event) => { const button = event.target.closest('[data-open-artifact]'); if (button) openArtifactFile(button.dataset.openArtifact); });
 $('open-execution').addEventListener('click', () => { state.changes.reviewView = 'execution'; toggleChanges(true); });

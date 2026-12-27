@@ -13,6 +13,16 @@ try {
   const packed = await execute(process.execPath, [npmCli, 'pack', '--json', '--ignore-scripts', '--pack-destination', temporary], { cwd: root, windowsHide: true, maxBuffer: 4_000_000 });
   const [metadata] = JSON.parse(packed.stdout), paths = metadata.files.map((file) => file.path);
   const required = ['dist/pi-cli.js', 'dist/web/network.js', 'dist/web/conversations.js', 'dist/task/shell-timeout.js', 'dist/web/server.js', 'dist/web/ui/index.html', 'dist/web/ui/lifecycle.js', 'dist/task/checkpoints.js', 'dist/task/behavior.js', 'dist/task/behavior-runtime.js', 'dist/task/queue.js', 'dist/task/plan.js', 'dist/task/context.js', 'dist/task/lifecycle.js', 'dist/task/result.js', 'dist/task/timeline.js', 'dist/task/git.js', 'dist/task/review.js', 'dist/task/review-telemetry.js', 'dist/task/review-boundary-evidence.js', 'dist/task/output-guard.js', 'dist/verification/evidence.js', 'dist/verification/protected.js', 'README.md', 'README.en.md', 'CHANGELOG.md', 'SECURITY.md', 'AGENTS.md', 'CONTRIBUTING.md', 'docs/README.md', 'docs/operations.md', 'docs/architecture-deep-dive.md', 'docs/execution-records.md', 'docs/evaluation.md', 'docs/task-results.md', 'docs/behavior-checks.md', 'LICENSE', 'forge-agent.schema.json'];
+  required.push(
+    'dist/task/direct-evidence.js',
+    'dist/task/direct-test-command.js',
+    'docs/assets/workspace.png',
+    'docs/assets/delivery-blocked.png',
+    'docs/assets/delivery-mobile.png',
+    'docs/evaluations/direct-delivery-2026-12-27.md',
+    'docs/evaluations/direct-delivery-2026-12-27-baseline.json',
+    'docs/evaluations/direct-delivery-2026-12-27-candidate.json',
+  );
   for (const path of required) if (!paths.includes(path)) throw new Error('Missing package asset: ' + path);
   if (paths.some((path) => /(^|\/)(?:auth\.json|models\.json|\.env|node_modules|\.git|\.forge-agent|tests|archive)(\/|$)/.test(path))) throw new Error('Unexpected private/development file in npm package');
   const tarball = join(temporary, metadata.filename);

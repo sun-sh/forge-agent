@@ -64,7 +64,7 @@ export function executionResult(
       task.directEvidence?.status === 'failed_after_edit'
     ) {
       task.status = 'needs_attention';
-      task.error = '修改代码后的最近一次测试命令未通过，请修复并重新验证后再完成。';
+      task.error = '修改代码后仍有测试失败。请修复问题并重跑失败的测试，其他命令通过不能替代复测。';
     }
     if (task.status === 'completed' && options.pendingProposals) {
       task.status = 'needs_attention';

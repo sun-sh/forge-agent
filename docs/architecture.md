@@ -78,6 +78,12 @@ custom system prompts, tool declarations, rules, project context, skills and mod
 policies, and leaves the stored transcript unchanged. Repository descriptions and
 earlier assistant introductions do not determine the current product interface.
 
+### Direct test evidence
+
+The Web adapter uses `collectWebDirectEvidence` for both Pi's one-shot evidence follow-up and final settlement. It compares changes against the task's pre-execution Git baseline, pairs tool calls and results on the selected branch, and checks passing receipts against individual workspace digests. For a failure before the first built-in code edit, a complete Git comparison with unchanged HEAD records a changed code path or `null` in `details.forgeDirectChange`. This distinguishes a reproduction on the original code from a failure after a shell edit across subsequent attempts. The bounded candidate search and `src/task/direct-test-command.ts` distinguish explicit test operands from package scripts or filters. A pass only clears a failure with an equivalent command identity.
+
+`refreshProjectEvidence` can invalidate a saved pass even on a project without configured verification. Unresolved failures block delivery. A gap can finish with `needs_test_evidence` and allow an explicit, model-backed recheck. The current branch's adjacent continuation attempts retain unresolved failures but must gather fresh passes. See [result semantics](task-results.md#english) and the [delivery comparison](evaluations/direct-delivery-2026-12-27.md).
+
 ## Product-owned task controller
 
 Adaptive Agent execution is the default path. The Web composer also exposes
@@ -118,9 +124,9 @@ in workspace fingerprints.
 
 The controller stores a versioned snapshot after phase changes, verification
 evidence, and review. On process restart a running snapshot becomes
-`interrupted`; the Web client shows **重新检查并继续**. It re-inspects the
-current workspace and does not replay the previous prompt or side effects
-automatically.
+`interrupted`. Selecting **继续** in the Web client triggers a fresh inspection
+of the current workspace. Restarting the service alone does not replay the
+previous prompt or its side effects.
 
 The budget runtime is attached to the host execution rather than to one phase.
 It therefore covers planned inspection, implementation, verification repairs,
