@@ -1,7 +1,7 @@
 // The form keeps unsaved credentials only in its password input, never browser storage.
-export async function mountCustomProviders(root, { api, esc, setBusy, onSaved, initialProvider, initialModel }) {
+export async function mountCustomProviders(root, { api, esc, setBusy, onSaved, initialProvider, initialModel, addProvider = false }) {
   const document = root.ownerDocument;
-  root.innerHTML = '<section class="settings-block"><div class="settings-heading" id="custom-provider-overview"><div><h3>第三方服务</h3><p>连接中转 API、私有部署或本机模型。</p></div><button class="button primary small" id="add-custom-provider">＋ 添加服务</button></div><div id="custom-provider-list" class="provider-list"><p>正在读取…</p></div><div id="custom-provider-editor" class="hidden"></div></section>';
+  root.innerHTML = '<section class="settings-block"><div class="settings-heading" id="custom-provider-overview"><div><h3>第三方服务</h3><p>连接中转 API、私有部署或本机模型。</p></div><button class="button primary small" id="add-custom-provider">＋ 添加模型服务</button></div><div id="custom-provider-list" class="provider-list"><p>正在读取…</p></div><div id="custom-provider-editor" class="hidden"></div></section>';
   const find = (id) => root.querySelector('#' + id);
   let providers = [], loadingError = false;
   const renderList = () => {
@@ -9,6 +9,7 @@ export async function mountCustomProviders(root, { api, esc, setBusy, onSaved, i
   };
   try { providers = (await api('/api/providers/custom')).providers || []; renderList(); }
   catch (error) { loadingError = true; find('custom-provider-list').textContent = error.message; find('custom-provider-list').classList.add('form-error'); }
+  if (!root.isConnected || root.closest('.drawer.hidden')) return;
   find('add-custom-provider').disabled = loadingError;
   const openEditor = (provider) => {
     let models = (provider?.models || []).map((model) => ({ ...model })), operation = false;
@@ -16,7 +17,7 @@ export async function mountCustomProviders(root, { api, esc, setBusy, onSaved, i
     find('custom-provider-list').classList.add('hidden'); find('custom-provider-overview').classList.add('hidden');
     editor.classList.remove('hidden');
     editor.innerHTML = '<form id="custom-provider-form" class="provider-form">' +
-      '<div class="settings-heading"><h3>' + (provider ? '编辑服务' : '添加第三方服务') + '</h3><button type="button" class="button quiet small" id="cancel-custom-provider">取消</button></div>' +
+      '<div class="settings-heading"><h3>' + (provider ? '编辑服务' : '添加模型服务') + '</h3><button type="button" class="button quiet small" id="cancel-custom-provider">取消</button></div>' +
       '<label>服务名称<input id="custom-name" required maxlength="200" placeholder="例如：我的中转服务" autocomplete="off"></label>' +
       '<label>接口协议<select id="custom-api"><option value="openai-completions">OpenAI 兼容 · Chat Completions</option><option value="openai-responses">OpenAI 兼容 · Responses</option><option value="anthropic-messages">Anthropic 兼容 · Messages</option></select></label>' +
       '<label>接口地址（Base URL）<input id="custom-url" type="url" required placeholder="https://api.example.com/v1" autocomplete="off" spellcheck="false"></label><p id="custom-url-help"></p>' +
@@ -133,7 +134,12 @@ export async function mountCustomProviders(root, { api, esc, setBusy, onSaved, i
       try { await work(); } catch (error) { feedback(error.message, true); }
       finally { inputs.forEach((input, index) => { input.disabled = disabled[index]; }); setBusy(button, false); operation = false; }
     };
-    const close = () => { editor.innerHTML = ''; editor.classList.add('hidden'); find('custom-provider-list').classList.remove('hidden'); find('custom-provider-overview').classList.remove('hidden'); };
+    const close = () => {
+      editor.innerHTML = ''; editor.classList.add('hidden');
+      find('custom-provider-list').classList.remove('hidden');
+      find('custom-provider-overview').classList.remove('hidden');
+      (provider ? [...root.querySelectorAll('[data-edit-custom]')].find((button) => button.dataset.editCustom === provider.id) : find('add-custom-provider'))?.focus();
+    };
     find('cancel-custom-provider').onclick = close;
     find('custom-api').onchange = () => { renderUrlHelp(); invalidate(); };
     ['custom-url', 'custom-key', 'custom-id'].forEach((id) => { find(id).oninput = invalidate; });
@@ -203,4 +209,5 @@ export async function mountCustomProviders(root, { api, esc, setBusy, onSaved, i
   });
   const initial = providers.find((provider) => provider.id === initialProvider);
   if (initial?.editable) openEditor(initial);
+  else if (addProvider && !loadingError) openEditor();
 }

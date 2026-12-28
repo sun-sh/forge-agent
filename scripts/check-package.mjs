@@ -44,6 +44,7 @@ try {
     'dist/verification/test-discovery.js',
     'dist/verification/test-imports.js',
     'docs/assets/workspace.png',
+    'docs/assets/delivery-example.png',
     'docs/assets/delivery-blocked.png',
     'docs/assets/delivery-mobile.png',
     'docs/evaluations/direct-delivery-2026-12-27.md',

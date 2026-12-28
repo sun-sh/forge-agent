@@ -108,6 +108,7 @@ try {
   const { cdp, waitFor, evaluate } = browser;
   const waitHistoryIdle = () => waitFor("!document.getElementById('history-filter').disabled && document.getElementById('session-menu').classList.contains('hidden')");
   const click = (selector) => evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
+  const commandKey = async (key, keyCode) => { await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key, windowsVirtualKeyCode: keyCode }); await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key, windowsVirtualKeyCode: keyCode }); };
   const pointerClick = async (selector) => {
     const point = await evaluate(`(() => { const node = document.querySelector(${JSON.stringify(selector)}); node.scrollIntoView({block:'nearest'}); const rect = node.getBoundingClientRect(); return {x:rect.left+rect.width/2,y:rect.top+rect.height/2}; })()`);
     await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', clickCount: 1, ...point });
@@ -168,6 +169,84 @@ try {
   await screenshot('start');
   assert.equal(await evaluate("document.getElementById('project-selector-label').textContent"), '自动创建项目');
   assert.equal(await evaluate("document.getElementById('model-setup-note').classList.contains('hidden')"), false);
+  // Try the first-run example before selecting, trusting or creating any project.
+  const firstRunState = async () => {
+    const read = async (path) => {
+      const response = await fetch(origin + '/api/' + path, { headers: { 'x-pforge-token': server.token } });
+      assert.ok(response.ok);
+      return response.json();
+    };
+    return {
+      requests: await evaluate("performance.getEntriesByType('resource').filter((entry) => new URL(entry.name).pathname.startsWith('/api/')).length"),
+      active: await evaluate("sessionStorage.getItem('pforge.activeSession') !== null"),
+      draft: await evaluate("document.getElementById('prompt').value"),
+      tasks: (await read('tasks')).tasks.length,
+      jobs: (await read('jobs')).jobs.length,
+      trusted: (await read('projects/trust?path=' + encodeURIComponent(project))).trust.trusted,
+      models: (await read('settings')).models.length,
+      created: existsSync(join(home, 'projects')),
+      modelRequests,
+    };
+  };
+  const reachable = (selector) => evaluate(`(() => {
+    const node = document.querySelector(${JSON.stringify(selector)}), box = node.getBoundingClientRect();
+    return box.top >= 0 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth
+      && node.contains(document.elementFromPoint(box.left + box.width/2, box.top + box.height/2));
+  })()`);
+  const viewport = (width, height) => cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+  await fillComposer('prompt', '看完示例再发送');
+  const initial = await firstRunState();
+  assert.equal(initial.models, 0);
+  assert.equal(initial.trusted, false);
+  for (const [width, height] of [[1366, 820], [390, 844], [360, 640]]) {
+    await viewport(width, height);
+    await waitFor("innerWidth > 660 || document.getElementById('sidebar').getBoundingClientRect().right <= 0");
+    for (const selector of ['#setup-model-button', '#show-delivery-example']) {
+      assert.ok(await reachable(selector), selector + ' outside initial viewport at ' + width);
+    }
+    if (width === 360) await screenshot('start-small');
+    await pointerClick('#show-delivery-example');
+    await waitFor("document.querySelector('#delivery-example:modal') && document.activeElement.id === 'example-close'");
+    assert.ok(await reachable('#example-setup'));
+    assert.ok(await evaluate("document.querySelector('#delivery-example').innerText.includes('只读') && !document.querySelector('#delivery-example details[open]')"));
+    await screenshot('delivery-example-' + width);
+    await commandKey('Tab', 9);
+    assert.ok(await evaluate("document.activeElement.closest('#delivery-example') !== null"));
+    await pointerClick('#example-before summary');
+    await pointerClick('#example-after summary');
+    assert.ok(await evaluate(`(() => {
+      const dialog = document.getElementById('delivery-example');
+      return dialog.innerText.includes('not ok 2 - exact threshold') && dialog.innerText.includes('# pass 3')
+        && dialog.innerText.includes('需求未验收') && document.documentElement.scrollWidth <= innerWidth
+        && [...dialog.querySelectorAll('.example-body, pre, code')].every((el) => el.scrollWidth <= el.clientWidth);
+    })()`));
+    if (width === 1366) await screenshot('delivery-example-output');
+    if (width === 390) await pointerClick('#example-back');
+    else await commandKey('Escape', 27);
+    await waitFor("!document.getElementById('delivery-example').open && document.activeElement.id === 'show-delivery-example'");
+  }
+  assert.deepEqual(await firstRunState(), initial, 'Viewing the example must not touch the API or project');
+  await pointerClick('#show-delivery-example');
+  await pointerClick('#example-setup');
+  await waitFor("document.activeElement.id === 'custom-name' && !document.getElementById('delivery-example').open");
+  assert.ok(await reachable('#custom-name'));
+  await screenshot('first-provider-small');
+  await pointerClick('#cancel-custom-provider');
+  assert.equal(await evaluate('document.activeElement.id'), 'add-custom-provider');
+  await commandKey('Escape', 27);
+  assert.equal(await evaluate('document.activeElement.id'), 'show-delivery-example');
+  await viewport(640, 360);
+  await pointerClick('#setup-model-button');
+  await waitFor("document.activeElement.id === 'custom-name'");
+  assert.ok(await reachable('#custom-name'), 'Save bar covers the provider form in landscape');
+  await pointerClick('#drawer-close');
+  assert.equal(await evaluate('document.activeElement.id'), 'setup-model-button');
+  const { requests: beforeReads, ...beforeSetup } = initial;
+  const { requests: afterReads, ...afterSetup } = await firstRunState();
+  assert.ok(afterReads > beforeReads, 'Opening provider settings should read the local configuration');
+  assert.deepEqual(afterSetup, beforeSetup, 'Closing setup should preserve the draft and leave project state unchanged');
+  await viewport(1440, 1000);
+  await fillComposer('prompt', '');
   assert.equal(await evaluate("document.querySelector('.composer-upload-row')"), null);
   assert.equal(await evaluate("document.querySelector('[data-upload-picker=prompt]').textContent.trim()"), '');
   assert.equal(await evaluate("(() => { const upload = document.querySelector('[data-upload-picker=prompt]').getBoundingClientRect(); const send = document.getElementById('run-button').getBoundingClientRect(); return Math.abs((upload.top + upload.bottom - send.top - send.bottom) / 2) < 1 && upload.right <= send.left && upload.width <= 32; })()"), true);
@@ -228,6 +307,7 @@ try {
   assert.equal(modelRequests, 1);
   await click('#save-custom-provider');
   await waitFor(`!!document.querySelector('[data-edit-custom="mock"]')`);
+  assert.equal(await evaluate("document.getElementById('model-setup-note').classList.contains('hidden')"), true);
   assert.equal(await evaluate(`document.querySelector('#model-picker-button [data-model-label]').textContent`), 'Local test model');
   assert.equal(await evaluate(`document.querySelector('#custom-use-default')`), null);
   assert.equal(await evaluate(`Object.values(localStorage).join('').includes('local-test-only') || Object.values(sessionStorage).join('').includes('local-test-only')`), false);
@@ -413,7 +493,6 @@ try {
   // Command controls stay near the composer, discover real Pi resources and do not call a model for local operations.
   const beforeLocalCommands = modelRequests;
   const typeCommand = (text) => evaluate(`(() => { const input = document.getElementById('followup-prompt'); input.value = ${JSON.stringify(text)}; input.focus(); input.setSelectionRange(input.value.length,input.value.length); input.dispatchEvent(new Event('input')); })()`);
-  const commandKey = async (key, keyCode) => { await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key, windowsVirtualKeyCode: keyCode }); await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key, windowsVirtualKeyCode: keyCode }); };
   await typeCommand('/');
   await waitFor(`!document.getElementById('command-picker').classList.contains('hidden')`);
   assert.equal(await evaluate(`Array.from(document.querySelectorAll('#command-options [role=option]')).some(node => node.textContent.includes('/skill:smoke-review'))`), true);
@@ -908,7 +987,7 @@ try {
   const ordinaryHistory = await (await fetch(origin + '/api/history', { headers: { 'x-pforge-token': server.token } })).json();
   assert.ok(snapshot.subagents.every((agent) => !JSON.stringify(ordinaryHistory).includes(agent.id)));
   assert.deepEqual(failures, []);
-  await writeFile(join(output, 'result.json'), JSON.stringify({ passed: true, checks: ['composer slash commands and keyboard selection', 'loaded Pi skills and prompt templates in command menu', 'context estimates and compaction beneath composer', 'manual compaction cancellation and unknown post-compaction usage', '390px command and context popovers', 'no manual link input', 'automatic tab recovery after browser bootstrap', 'HttpOnly cookie bootstrap', 'plain URL without stored token', 'eight settings tabs including network tools and memory and Pi compaction controls', 'skill content preview, Pi-native toggle persistence, local directory import/removal', 'active session skill command reload without a model request', 'centered composer labels and SVG chevrons', '390px skills settings layout', 'MCP configure/test/edit/disable/project override', 'MCP per-tool exposure persisted', 'MCP OAuth authorization link with blocked popups, PKCE callback, logout and cancellation', 'unsaved MCP editor survives OAuth completion', 'MCP live session connections and idle reconnection', 'MCP credentials not echoed or stored in browser', '390px MCP editor layout', 'add third-party service from empty configuration', 'searchable model dropdown with batch checkbox selection', 'visible provider reasoning capability and supported efforts', 'actual Pi inference test before saving', 'combined composer model and reasoning menu', 'unsupported model explanation', 'only supported reasoning efforts offered', 'high and low effort reach actual Pi upstream requests', 'session effort restored after page refresh', 'no redundant default-model controls in settings', 'no API key in browser storage or editor response', 'Agent Plan Ask mode selectors', 'Plan response without executing project verification', 'mode restored after page refresh', 'folder picker', 'real Pi prompt with local mock model', 'Agent verification output', 'Markdown diff rendering', 'composer stop and continuation with real Pi cancellation', 'interrupted state survives page refresh without replay', 'continuation returns to send on completion', 'right-side Git review outside the chat', 'project file preview and controlled terminal', 'diff scroll and selection survive refresh', 'review changes to a modal drawer at narrow widths', '390px review drawer and keyboard focus', 'project collapse', 'history restore', 'history rename pin archive trash restore without model requests', 'Markdown session export from history menu', 'keyboard and pointer session menus within viewport', 'native Pi user-edit and answer-continuation forks', 'fork source navigation and per-session draft isolation', 'restart restores session and draft without prompt replay', '390px model and effort menu stays within viewport', '390px provider editor and model multiselect layout', 'no uncaught browser errors'], screenshots }, null, 2));
+  await writeFile(join(output, 'result.json'), JSON.stringify({ passed: true, checks: ['read-only delivery example without API requests', 'first-use provider entry and drafts on desktop, narrow and landscape screens', 'composer slash commands and keyboard selection', 'loaded Pi skills and prompt templates in command menu', 'context estimates and compaction beneath composer', 'manual compaction cancellation and unknown post-compaction usage', '390px command and context popovers', 'no manual link input', 'automatic tab recovery after browser bootstrap', 'HttpOnly cookie bootstrap', 'plain URL without stored token', 'eight settings tabs including network tools and memory and Pi compaction controls', 'skill content preview, Pi-native toggle persistence, local directory import/removal', 'active session skill command reload without a model request', 'centered composer labels and SVG chevrons', '390px skills settings layout', 'MCP configure/test/edit/disable/project override', 'MCP per-tool exposure persisted', 'MCP OAuth authorization link with blocked popups, PKCE callback, logout and cancellation', 'unsaved MCP editor survives OAuth completion', 'MCP live session connections and idle reconnection', 'MCP credentials not echoed or stored in browser', '390px MCP editor layout', 'add third-party service from empty configuration', 'searchable model dropdown with batch checkbox selection', 'visible provider reasoning capability and supported efforts', 'actual Pi inference test before saving', 'combined composer model and reasoning menu', 'unsupported model explanation', 'only supported reasoning efforts offered', 'high and low effort reach actual Pi upstream requests', 'session effort restored after page refresh', 'no redundant default-model controls in settings', 'no API key in browser storage or editor response', 'Agent Plan Ask mode selectors', 'Plan response without executing project verification', 'mode restored after page refresh', 'folder picker', 'real Pi prompt with local mock model', 'Agent verification output', 'Markdown diff rendering', 'composer stop and continuation with real Pi cancellation', 'interrupted state survives page refresh without replay', 'continuation returns to send on completion', 'right-side Git review outside the chat', 'project file preview and controlled terminal', 'diff scroll and selection survive refresh', 'review changes to a modal drawer at narrow widths', '390px review drawer and keyboard focus', 'project collapse', 'history restore', 'history rename pin archive trash restore without model requests', 'Markdown session export from history menu', 'keyboard and pointer session menus within viewport', 'native Pi user-edit and answer-continuation forks', 'fork source navigation and per-session draft isolation', 'restart restores session and draft without prompt replay', '390px model and effort menu stays within viewport', '390px provider editor and model multiselect layout', 'no uncaught browser errors'], screenshots }, null, 2));
   console.log('Web browser smoke checks passed: background session navigation, per-chat pending modes without permission changes, slash commands, context usage, manual compaction and cancellation, memory layers and Pi compaction controls, MCP management, per-tool settings, OAuth login/logout/cancel and draft preservation, live session connections/reconnect, model/effort menu, provider capabilities, Agent/Plan/Ask, planned-task review, right-side Git review with project file preview and controlled terminal, independent scrolling and retained selection, narrow-screen review drawer and keyboard focus, history menus, recoverable trash, per-message Pi forks, isolated drafts and desktop/mobile layout. Screenshots: ' + output);
 } catch (error) {
   try { await captureFailure?.(error); } catch { /* Preserve the original assertion failure. */ }

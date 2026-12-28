@@ -42,7 +42,7 @@ function implementationWithoutChecks(task) {
     && verificationUnconfigured(task.verification) && (!task.review || task.review.verdict === 'ready' && !task.review.issues?.length && !task.review.acceptance?.some((item) => item.status !== 'met'));
 }
 const changesMedia = window.matchMedia?.('(max-width: 1180px)');
-let projectsRequest = 0, historyRefreshTimer;
+let projectsRequest = 0, settingsRequest = 0, historyRefreshTimer;
 
 const esc = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]));
 const lifecycle = lifecycleUI({ api, esc, toast, currentSession: () => state.sessionId, running: () => state.running,
@@ -50,6 +50,7 @@ const lifecycle = lifecycleUI({ api, esc, toast, currentSession: () => state.ses
 let tasksTimer, tasksRequest = 0;
 let timelineRequest = 0, timelineTimer, timelineIdentity = '';
 const ICON_PATHS = {
+  plus: '<path d="M12 5v14M5 12h14"/>',
   folder: '<path d="M3 7V5a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v11H3V7Z"/>',
   folderPlus: '<path d="M3 7V5a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v11H3V7Z"/><path d="M12 10v6m-3-3h6"/>',
   paperclip: '<path d="m8 12 6-6a3.5 3.5 0 0 1 5 5l-8 8a5 5 0 0 1-7-7l8-8m-6 10 8-8a1.5 1.5 0 0 1 2 2l-8 8"/>',
@@ -90,6 +91,7 @@ function setAuthBlocked(blocked) {
 function showAuthRequired() {
   if (state.authRequired) return;
   state.authRequired = true;
+  if ($('delivery-example').open) $('delivery-example').close();
   closeModelPicker(); closeModePicker();
   state.eventSource?.close();
   $('connection-label').textContent = '需要本地授权';
@@ -406,7 +408,7 @@ function setRunning(value) {
   $('followup-mode-picker-button').disabled = executionLocked;
   if (executionLocked) closeModePicker();
   ['workflow-select', 'followup-workflow-select'].forEach((id) => { if ($(id)) $(id).disabled = executionLocked || state.mode !== 'agent'; });
-  ['settings-button', 'project-selector', 'followup-project-selector'].forEach((id) => { if ($(id)) $(id).disabled = locked; });
+  ['settings-button', 'setup-model-button', 'show-delivery-example', 'project-selector', 'followup-project-selector'].forEach((id) => { if ($(id)) $(id).disabled = locked; });
   ['new-chat-button', 'brand-button', 'history-search-button', 'history-search-close', 'add-project-button'].forEach((id) => { if ($(id)) $(id).disabled = navigationLock; });
   document.querySelectorAll('[data-file-picker], [data-upload-picker]').forEach((button) => { button.disabled = locked || state.attachmentReading || historyReadOnly() || (button.hasAttribute('data-file-picker') && !state.project); });
   $('history-query').disabled = navigationLock;
@@ -455,7 +457,7 @@ function renderModelOptions() {
   const available = state.models.filter((model) => model.available);
   const filtered = available.filter((model) => (model.name + ' ' + model.id + ' ' + model.providerName).toLowerCase().includes(query));
   const disabled = state.loadingSession || state.changingConfig || state.changingMode || state.sending;
-  $('chat-model-options').innerHTML = filtered.map((model) => '<label class="chat-model-option ' + (model.key === state.model?.key ? 'selected' : '') + '"><input type="radio" name="chat-model" data-choose-model="' + esc(model.key) + '" ' + (model.key === state.model?.key ? 'checked ' : '') + (disabled ? 'disabled ' : '') + '><span><strong>' + esc(model.name) + '</strong><small>' + esc(model.providerName) + (model.reasoning ? ' · 推理' : '') + (model.input?.includes('image') ? ' · 图像' : '') + '</small></span><span class="model-selected-mark" aria-hidden="true">' + (model.key === state.model?.key ? '✓' : '') + '</span></label>').join('') || '<p class="model-picker-empty">' + (available.length ? '没有匹配的模型' : '还没有可用模型，请先添加服务。') + '</p>';
+  $('chat-model-options').innerHTML = filtered.map((model) => '<label class="chat-model-option ' + (model.key === state.model?.key ? 'selected' : '') + '"><input type="radio" name="chat-model" data-choose-model="' + esc(model.key) + '" ' + (model.key === state.model?.key ? 'checked ' : '') + (disabled ? 'disabled ' : '') + '><span><strong>' + esc(model.name) + '</strong><small>' + esc(model.providerName) + (model.reasoning ? ' · 推理' : '') + (model.input?.includes('image') ? ' · 图像' : '') + '</small></span><span class="model-selected-mark" aria-hidden="true">' + (model.key === state.model?.key ? '✓' : '') + '</span></label>').join('') || '<p class="model-picker-empty">' + (available.length ? '没有匹配的模型' : '还没有可用模型，请先添加模型服务。') + '</p>';
 }
 function renderThinking() {
   const model = state.model, select = $('thinking-select');
@@ -485,7 +487,7 @@ function setModel(model) {
     effort.textContent = THINKING_LABELS[state.thinkingLevel] || state.thinkingLevel;
     effort.classList.toggle('hidden', !model?.reasoning || !(model.thinkingLevels || []).length);
     button.classList.toggle('has-pending-model', hasPendingSessionConfig());
-    button.title = model ? model.providerName + ' · ' + model.id + (model.reasoning ? ' · 推理强度：' + effort.textContent : '') + (hasPendingSessionConfig() ? ' · 下一条消息生效' : '') : '添加服务并选择模型';
+    button.title = model ? model.providerName + ' · ' + model.id + (model.reasoning ? ' · 推理强度：' + effort.textContent : '') + (hasPendingSessionConfig() ? ' · 下一条消息生效' : '') : '添加模型服务并选择模型';
   });
   $('model-save-status').textContent = hasPendingSessionConfig() ? '已暂存：下一条消息生效，当前运行继续使用原配置。' : state.running ? '运行中可选择模型和推理强度，下一条消息生效。' : '';
   renderModelOptions(); renderThinking();
@@ -555,7 +557,9 @@ async function loadModels() {
   state.models = settings.models || [];
   state.providers = settings.providers || [];
   state.modelThinkingLevels = settings.modelThinkingLevels || {};
-  $('model-setup-note').classList.toggle('hidden', state.models.length > 0);
+  const hasModel = state.models.some((model) => model.available);
+  $('model-setup-note').classList.toggle('hidden', hasModel);
+  $('start-intro').classList.toggle('hidden', !hasModel);
   if (state.sessionId) { setModel(state.model); return settings; }
   const preferredKey = state.pendingModelKey || settings.model;
   const selected = state.models.find((model) => model.key === preferredKey && model.available) || state.models.find((model) => model.available) || null;
@@ -1817,6 +1821,10 @@ async function sendPrompt(prompt, command = false) {
   if ((!prompt.trim() && !state.attachments.length) || state.attachmentReading || state.compacting || state.compactRequest || state.running || state.loadingSession || state.changingMode || state.changingConfig) return false;
   prompt = prompt.trim() ? prompt : '请查看这些附件，并帮助我分析。';
   closeCommandPicker(); closeContext(); closeModelPicker();
+  if (!state.model) {
+    await openSettings('provider', { addProviderFrom: $('prompt') });
+    return false;
+  }
   state.loadingSession = true; $('run-button').disabled = true;
   let createdId; const attachments = [...state.attachments];
   try {
@@ -1826,7 +1834,7 @@ async function sendPrompt(prompt, command = false) {
     await api('/api/sessions/' + session.id + '/prompt', { method: 'POST', body: JSON.stringify({ message: prompt, workflow: !command && state.mode === 'agent' ? state.workflow : 'direct', ...(command ? { command: true } : {}), ...(attachments.length ? { attachments } : {}) }) });
     state.attachments = []; renderAttachments();
     loadProjects().catch(() => {}); return true;
-  } catch (error) { state.attachments = attachments; renderAttachments(); setRunning(false); toast(error.message, 'error'); if (!state.model) openSettings(); return false; } finally { if (createdId && state.sessionId === createdId) connect(createdId); state.loadingSession = false; setRunning(state.running); }
+  } catch (error) { state.attachments = attachments; renderAttachments(); setRunning(false); toast(error.message, 'error'); return false; } finally { if (createdId && state.sessionId === createdId) connect(createdId); state.loadingSession = false; setRunning(state.running); }
 }
 async function applyPendingSessionConfig() {
   if (!state.sessionId || state.readOnly) return;
@@ -1943,21 +1951,25 @@ function memoryLayerMarkup(layer, documentValue, editable) {
   return '<section class="memory-layer" data-memory-layer="' + layer + '"><div class="memory-layer-heading"><div><h4>' + info[0] + '</h4><p>' + info[1] + '</p></div><span class="memory-count">' + items.length + ' 条</span></div><div class="memory-items" data-memory-items>' + (items.length ? items.map((item) => memoryItemMarkup(item, editable)).join('') : '<p class="memory-empty">还没有记忆，可以在下面添加。</p>') + '</div>' + (editable ? '<div class="memory-add"><select data-memory-new-kind aria-label="新记忆类型">' + memoryKindOptions() + '</select><textarea data-memory-new-text rows="2" maxlength="4000" placeholder="例如：默认使用 pnpm；不要修改 generated/ 目录"></textarea><button type="button" class="button quiet small" data-memory-add>添加</button></div><div class="memory-layer-actions"><span class="memory-dirty hidden" data-memory-dirty>有未保存的修改</span><button type="button" class="button primary small" data-memory-save>保存</button></div>' : '<p class="memory-readonly">当前会话不可编辑；恢复会话或选择可用模型后才能修改会话记忆。</p>') + '</section>';
 }
 function emptyMemoryDocument(layer, scope = '') { return { version: 1, layer, scope, updatedAt: '', items: [] }; }
-async function openSettings(tab, editModel) {
+async function openSettings(tab, { editModel, addProviderFrom } = {}) {
   if (state.compacting || state.compactRequest || state.openingSettings || state.running || state.loadingSession || state.changingMode || state.changingConfig || state.sending) return;
   closeCommandPicker(); closeContext(); closeModelPicker();
   if (changesMedia?.matches) toggleChanges(false);
+  const request = ++settingsRequest;
   state.openingSettings = true;
+  if (addProviderFrom) state.setupReturnFocus = addProviderFrom;
   if (typeof tab === 'string') state.settingsTab = tab;
   state.settingsTab ||= 'provider';
   $('drawer-title').textContent = '设置';
   $('drawer').classList.remove('hidden'); $('drawer-backdrop').classList.remove('hidden'); toggleSidebar(false);
   $('drawer-body').innerHTML = '<p class="settings-note">正在读取本机设置…</p>';
+  if (addProviderFrom) $('drawer-close').focus();
   try {
     state.mcpSettings?.dispose(); state.skillsSettings?.dispose();
     const projectQuery = state.project ? '?project=' + encodeURIComponent(state.project.path) : '';
     const memoryQuery = state.project ? '?project=' + encodeURIComponent(state.project.path) + (state.sessionId ? '&session=' + encodeURIComponent(state.sessionId) : '') : '?scope=global';
     const [config, credentials, settings, mcp, memory] = await Promise.all([api('/api/config' + projectQuery), api('/api/credentials'), api('/api/settings'), state.project ? api('/api/mcp' + projectQuery) : Promise.resolve(null), api('/api/memory' + memoryQuery)]);
+    if (request !== settingsRequest) return;
     if (!state.project) config.verify = [];
     state.providers = settings.providers || [];
     state.models = settings.models || [];
@@ -2100,7 +2112,17 @@ async function openSettings(tab, editModel) {
     $('drawer-body').querySelectorAll('[data-remove-provider]').forEach((button) => { button.onclick = async () => { setBusy(button, true, '移除中…'); try { await api('/api/credentials?provider=' + encodeURIComponent(button.dataset.removeProvider), { method: 'DELETE' }); await loadModels(); await openSettings(); toast('凭据已移除'); } catch (error) { toast(error.message, 'error'); } finally { setBusy(button, false); } }; });
     $('toggle-trust').disabled = state.running || !state.project;
     action('toggle-trust', '更新中…', async () => { if (!state.project) throw new Error('请先选择项目'); const result = await api('/api/projects/trust', { method: 'POST', body: JSON.stringify({ path: state.project.path, trusted: !state.trust?.trusted }) }); state.trust = result.trust; renderTrust(); if (state.sessionId) await refreshSessionState(); await loadProjects(); await openSettings(); });
-    await mountCustomProviders($('custom-providers'), { api, esc, setBusy, initialProvider: editModel?.provider, initialModel: editModel?.id, onSaved: async (kind, diagnostic) => { await loadModels(); if (state.sessionId) await refreshSessionState(); await openSettings('provider'); toast(diagnostic || (kind === 'deleted' ? '服务已删除，相关旧会话已变为只读' : '服务已保存，在聊天框下方选择模型与推理强度'), diagnostic ? 'warning' : 'info'); } });
+    await mountCustomProviders($('custom-providers'), {
+      api, esc, setBusy, addProvider: Boolean(addProviderFrom),
+      initialProvider: editModel?.provider, initialModel: editModel?.id,
+      onSaved: async (kind, diagnostic) => {
+        await loadModels();
+        if (state.sessionId) await refreshSessionState();
+        if (request === settingsRequest) await openSettings('provider');
+        toast(diagnostic || (kind === 'deleted' ? '服务已删除，相关旧会话已变为只读' : '服务已保存，在聊天框下方选择模型与推理强度'), diagnostic ? 'warning' : 'info');
+      }
+    });
+    if (request !== settingsRequest) return;
     if (state.project) {
       state.mcpSettings = mountMcp($('mcp-settings'), { api, esc, initial: mcp, projectPath: state.project.path, runtimeEnabled: true, isVisible: () => !$('drawer').classList.contains('hidden') && state.settingsTab === 'mcp', onChanged: async () => { await loadProjects(); if (state.sessionId) await refreshSessionState(); } });
       state.skillsSettings = mountSkills($('skills-settings'), { api, esc, projectPath: state.project.path, onChanged: async () => { if (state.sessionId) await refreshSessionState(); } });
@@ -2108,10 +2130,27 @@ async function openSettings(tab, editModel) {
       ['mcp-settings', 'skills-settings'].forEach((id) => { $(id).innerHTML = '<section class="settings-block"><h3>先选择一个项目</h3><p>创建或打开项目后，可管理全局与项目资源，并查看实际加载结果。</p><button type="button" class="button quiet" data-settings-choose-project>选择项目</button></section>'; });
       document.querySelectorAll('[data-settings-choose-project]').forEach((button) => { button.onclick = () => { closeSettings(); openProjectFolderPicker(); }; });
     }
-  } catch (error) { $('drawer-body').textContent = '读取设置失败：' + error.message; toast(error.message, 'error'); }
-  finally { state.openingSettings = false; }
+  } catch (error) {
+    if (request !== settingsRequest) return;
+    $('drawer-body').textContent = '读取设置失败：' + error.message;
+    toast(error.message, 'error');
+  } finally {
+    if (request === settingsRequest) state.openingSettings = false;
+  }
 }
-function closeSettings() { state.mcpSettings?.dispose(); state.mcpSettings = null; state.skillsSettings?.dispose(); state.skillsSettings = null; $('drawer').classList.add('hidden'); $('drawer-backdrop').classList.add('hidden'); }
+function closeSettings() {
+  // A closed drawer can be reopened while its previous reads are still in flight.
+  settingsRequest++;
+  state.openingSettings = false;
+  state.mcpSettings?.dispose(); state.mcpSettings = null;
+  state.skillsSettings?.dispose(); state.skillsSettings = null;
+  $('drawer').classList.add('hidden'); $('drawer-backdrop').classList.add('hidden');
+  if (state.setupReturnFocus) {
+    const target = state.setupReturnFocus;
+    state.setupReturnFocus = null;
+    (target.closest('.hidden') ? $('prompt') : target).focus();
+  }
+}
 function toggleSidebar(open) { if (open && changesMedia?.matches) toggleChanges(false); $('sidebar').classList.toggle('mobile-open', open); $('sidebar-backdrop').classList.toggle('hidden', !open); $('mobile-menu').setAttribute('aria-expanded', String(open)); }
 function setBusy(button, busy, label = '处理中…') { if (!button) return; if (busy) { button.dataset.label = button.textContent; button.textContent = label; } else if (button.dataset.label) { button.textContent = button.dataset.label; delete button.dataset.label; } button.disabled = busy; }
 const MODES = {
@@ -2374,7 +2413,7 @@ $('chat-model-search').addEventListener('keydown', (event) => { if (event.key ==
 $('chat-model-options').addEventListener('change', (event) => { if (event.target.dataset.chooseModel) void changeModel(event.target.dataset.chooseModel); });
 $('thinking-select').addEventListener('change', (event) => changeThinking(event.target.value));
 $('manage-chat-models').addEventListener('click', () => openSettings('provider'));
-$('configure-thinking').addEventListener('click', () => openSettings('provider', state.model));
+$('configure-thinking').addEventListener('click', () => openSettings('provider', { editModel: state.model }));
 document.addEventListener('click', (event) => { if (state.pickerAnchor && !$('model-picker').contains(event.target) && !event.target.closest('.model-picker-button')) closeModelPicker(); });
 document.addEventListener('focusin', (event) => { if (state.pickerAnchor && !$('model-picker').contains(event.target) && !event.target.closest('.model-picker-button')) closeModelPicker(); });
 document.addEventListener('click', (event) => { if (state.modePickerAnchor && !$('mode-picker').contains(event.target) && !event.target.closest('.mode-picker-button')) closeModePicker(); });
@@ -2406,7 +2445,23 @@ $('managed-project-form').addEventListener('submit', async (event) => {
 });
 $('settings-button').addEventListener('click', () => openSettings());
 $('manage-skills').addEventListener('click', () => openSettings('skills'));
-$('setup-model-button').addEventListener('click', () => openSettings('provider'));
+$('setup-model-button').addEventListener('click', () => openSettings('provider', { addProviderFrom: $('setup-model-button') }));
+const deliveryExample = $('delivery-example');
+$('show-delivery-example').addEventListener('click', () => {
+  if (state.authRequired) return;
+  $('show-delivery-example').focus({ preventScroll: true });
+  deliveryExample.querySelectorAll('details').forEach((item) => { item.open = false; });
+  deliveryExample.showModal();
+  deliveryExample.querySelector('.example-body').scrollTop = 0;
+});
+// Let the native dialog handle Escape without dismissing the underlying workspace.
+deliveryExample.addEventListener('keydown', (event) => { if (event.key === 'Escape') event.stopPropagation(); });
+$('example-close').addEventListener('click', () => deliveryExample.close());
+$('example-back').addEventListener('click', () => deliveryExample.close());
+$('example-setup').addEventListener('click', () => {
+  deliveryExample.close();
+  void openSettings('provider', { addProviderFrom: $('show-delivery-example') });
+});
 $('drawer-close').addEventListener('click', closeSettings);
 $('drawer-backdrop').addEventListener('click', closeSettings);
 $('project-list').addEventListener('click', (event) => {

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Real Pi tool calls, Git, configured checks and Web UI, with a local scripted model.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { launchTestBrowser } from './test-browser.mjs';
@@ -37,6 +38,23 @@ const edit = (newText) => ({
 const verify = [{ name: '运费模块语法', command: 'node --check shipping.cjs' }];
 const message = '修复满 99 元免运费的边界错误，再跑一遍运费测试。';
 const failures = [];
+
+// The temporary project is removed on exit. Keep enough context to distinguish
+// tool, verification and finalization failures without logging session content.
+function assertDelivery({ snapshot, turns, sawNudge }, expected) {
+  const { task, messages } = snapshot;
+  assert.equal(task.result.deliveryState, expected, JSON.stringify({
+    expected, actual: task.result.deliveryState, status: task.status, phase: task.phase,
+    finalization: task.finalization, tests: task.directEvidence?.status,
+    checks: task.result.checks, freshness: task.verification?.evidence?.freshness,
+    verificationFailures: task.verification?.report?.results.filter((r) => !r.passed)
+      .map((r) => r.failure ?? r.exitCode),
+    tools: messages.filter((m) => m.role === 'toolResult')
+      .map((m) => [m.toolName, m.isError ? 'error' : 'ok']),
+    turns, sawNudge,
+  }));
+}
+
 await withDirectFixture(async ({ execute, recheck, api, temp }) => {
   const fixed = await execute({
     name: 'checkout',
@@ -47,7 +65,7 @@ await withDirectFixture(async ({ execute, recheck, api, temp }) => {
     reply:
       '订单正好 **99 元** 时，原来会多收 8 元运费。我把 `shipping.cjs` 中的判断从 `>` 改成了 `>=`。\n\n**3 项运费测试通过**。98 元仍收 8 元，99 元和 100 元均免运费。',
   });
-  assert.equal(fixed.snapshot.task.result.deliveryState, 'ready_for_user_acceptance');
+  assertDelivery(fixed, 'ready_for_user_acceptance');
   assert.deepEqual(fixed.snapshot.task.directEvidence.matchedTests, ['shipping.test.cjs']);
   assert.equal(fixed.sawNudge, false);
   const browser = await launchTestBrowser(temp, failures);
@@ -126,7 +144,43 @@ await withDirectFixture(async ({ execute, recheck, api, temp }) => {
     await viewport(1440, 1000);
     await cdp('Page.navigate', { url: fixed.url });
     await waitFor("document.getElementById('connection-label')?.textContent.includes('已连接')");
+    // The bundled, read-only example is visible only before a model is configured.
+    // Compare its excerpts in order to this run, omitting paths, timings and stack traces.
+    const example = await evaluate(`(() => {
+      const dialog = document.getElementById('delivery-example');
+      return {
+        command: dialog.querySelector('#example-command').textContent,
+        check: dialog.querySelector('.example-check code').textContent,
+        outputs: [...dialog.querySelectorAll('details pre')].map((el) => el.textContent),
+        diff: [...dialog.querySelectorAll('.example-diff code')].map((el) => el.textContent),
+        status: dialog.querySelector('.example-acceptance strong').textContent
+      };
+    })()`);
+    assert.equal(example.command, run);
+    const results = fixed.snapshot.messages.filter(
+      (m) => m.role === 'toolResult' && ['bash', 'powershell'].includes(m.toolName),
+    );
+    assert.deepEqual(results.map((m) => m.isError), [true, false]);
+    assert.equal(example.outputs.length, 2);
+    for (const [i, excerpt] of example.outputs.entries()) {
+      const lines = results[i].content.map((block) => block.text).join('\n').split(/\r?\n/);
+      let offset = 0;
+      for (const line of excerpt.split('\n')) {
+        const index = lines.indexOf(line, offset);
+        assert.ok(index >= 0, 'Unmatched shipping test excerpt: ' + line);
+        offset = index + 1;
+      }
+    }
+    const diff = execFileSync('git', ['diff', '--no-color', '--', 'shipping.cjs'], {
+      cwd: fixed.project, encoding: 'utf8', windowsHide: true,
+    });
+    assert.deepEqual(example.diff, diff.split(/\r?\n/).filter((line) => /^[+-] /.test(line)));
+    const [syntax] = fixed.snapshot.verification.report.results;
+    assert.ok(syntax.passed);
+    assert.equal(example.check, syntax.command);
+    assert.equal(fixed.snapshot.task.result.acceptance, 'unverified');
     await restore(fixed, '相关测试通过');
+    assert.equal(example.status, await evaluate("document.getElementById('delivery-title').innerText"));
     assert.equal(
       await evaluate("document.querySelector('#delivery-title').innerText"),
       '执行结束 · 需求未验收',
@@ -180,7 +234,7 @@ await withDirectFixture(async ({ execute, recheck, api, temp }) => {
       ],
       reply: '运费测试仍然失败。金额格式测试已通过，无法说明免运费条件正确。',
     });
-    assert.equal(blocked.snapshot.task.result.deliveryState, 'blocked');
+    assertDelivery(blocked, 'blocked');
     assert.equal(blocked.sawNudge, true);
     await restore(blocked, '仍有测试失败');
     assert.equal(
@@ -214,7 +268,7 @@ await withDirectFixture(async ({ execute, recheck, api, temp }) => {
       ['node --test --test-reporter=tap format.test.cjs'],
       () => click('#delivery-recheck'),
     );
-    assert.equal(retried.snapshot.task.result.deliveryState, 'blocked');
+    assertDelivery(retried, 'blocked');
     assert.equal(retried.snapshot.task.directEvidence.lastFailedCommand, run);
     assert.equal(retried.sawNudge, true);
     const repaired = await recheck(retried, [
@@ -227,7 +281,7 @@ await withDirectFixture(async ({ execute, recheck, api, temp }) => {
       },
       run,
     ]);
-    assert.equal(repaired.snapshot.task.result.deliveryState, 'ready_for_user_acceptance');
+    assertDelivery(repaired, 'ready_for_user_acceptance');
     assert.equal(repaired.sawNudge, false);
     assert.equal(repaired.turns, 3);
     const partial = await execute({
@@ -237,10 +291,10 @@ await withDirectFixture(async ({ execute, recheck, api, temp }) => {
       message,
       steps: [edit('total >= FREE_SHIPPING'), 'node --test --test-reporter=tap format.test.cjs'],
     });
-    assert.equal(partial.snapshot.task.result.deliveryState, 'needs_test_evidence');
+    assertDelivery(partial, 'needs_test_evidence');
     await restore(partial, '相关测试未确认');
     const confirmed = await recheck(partial, [run], () => click('#delivery-recheck'));
-    assert.equal(confirmed.snapshot.task.result.deliveryState, 'ready_for_user_acceptance');
+    assertDelivery(confirmed, 'ready_for_user_acceptance');
     await waitFor(
       "document.getElementById('delivery-test-label')?.textContent === '相关测试通过' && !document.getElementById('delivery-recheck').offsetHeight",
     );
@@ -257,6 +311,7 @@ await withDirectFixture(async ({ execute, recheck, api, temp }) => {
       steps: [edit('total >= FREE_SHIPPING')],
       reply: '已调整运费边界，项目配置会运行运费测试。',
     });
+    assertDelivery(configured, 'ready_for_user_acceptance');
     assert.equal(configured.sawNudge, false);
     assert.equal(configured.snapshot.task.directEvidence.testRunsAfterEdit, 0);
     await restore(configured, '配置中的相关测试通过', '运费回归测试');
@@ -291,7 +346,7 @@ await withDirectFixture(async ({ execute, recheck, api, temp }) => {
       ],
       reply: '第二次运行跳过了原先失败的边界用例，仍需复测。',
     });
-    assert.equal(skipped.snapshot.task.result.deliveryState, 'blocked');
+    assertDelivery(skipped, 'blocked');
     await restore(skipped, '原失败用例未确认通过');
     assert.ok(
       await evaluate(
@@ -324,7 +379,7 @@ await withDirectFixture(async ({ execute, recheck, api, temp }) => {
       ],
       reply: '运费测试通过，税金测试还没有运行。',
     });
-    assert.equal(modules.snapshot.task.result.deliveryState, 'needs_test_evidence');
+    assertDelivery(modules, 'needs_test_evidence');
     await restore(modules, '部分改动待补测');
     const detail = await evaluate("document.querySelector('#delivery-test-detail').innerText");
     assert.ok(detail.includes('shipping.test.cjs') && detail.includes('tax.test.cjs'));
@@ -342,7 +397,7 @@ await withDirectFixture(async ({ execute, recheck, api, temp }) => {
     const allChecked = await recheck(modules, [run, 'node --test tax.test.cjs'], () =>
       click('#delivery-recheck'),
     );
-    assert.equal(allChecked.snapshot.task.result.deliveryState, 'ready_for_user_acceptance');
+    assertDelivery(allChecked, 'ready_for_user_acceptance');
     await waitFor(
       "document.querySelector('#delivery-test-label')?.innerText === '相关测试通过' && !document.querySelector('#delivery-recheck').offsetHeight",
     );
@@ -354,7 +409,7 @@ await withDirectFixture(async ({ execute, recheck, api, temp }) => {
       steps: [edit('total >= FREE_SHIPPING'), run],
     });
     assert.ok(standalone.snapshot.task.directEvidence.workspaceDigest);
-    assert.equal(standalone.snapshot.task.result.deliveryState, 'unconfigured_unverified');
+    assertDelivery(standalone, 'unconfigured_unverified');
     await writeFile(join(standalone.project, 'shipping.cjs'), files['shipping.cjs']);
     const taskPath = 'tasks/' + standalone.snapshot.task.id;
     const start = Date.now();

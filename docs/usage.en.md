@@ -4,6 +4,16 @@
 
 See [Quick start](../README.en.md#start-locally) for installation and setup, and [Configure verification](../README.en.md#configure-verification-and-protected-paths) for project checks. This guide covers interface behavior, commands, integrations, and local data.
 
+## First use and the delivery preview
+
+When no model is available, a new chat shows **查看交付示例** (preview) and **添加模型服务** (add a model provider) above the composer. You can open the [read-only preview](assets/delivery-example.png) even with a project selected. The page includes the recorded data. Viewing it never calls a model, runs a command, accesses project files or changes trust.
+
+Expand **失败输出摘录** to see the failed assertion `8 !== 0` for a ¥99 order. Changing `>` to `>=` makes all three cases pass on rerun. The syntax check passes too. The status still says **需求未验收** because the shipping function tests leave the final checkout total for you to verify. Press Esc or click **返回新对话** to return.
+
+Click **添加模型服务** to open the new provider form. Click **取消** to see existing providers. If you try to send a task before configuring a model, the form opens and the composer keeps your draft and attachments. No project or session is created. After saving, close settings, review the selected model and draft, and send it yourself.
+
+The preview was recorded in a temporary project with scripted model replies. During `npm run test:web`, Pi runs the tools again in a temporary project. The browser check compares the preview's commands, output excerpts, diff and delivery status with the actual results.
+
 ## Working modes and workflows
 
 The working mode controls which tools may run:

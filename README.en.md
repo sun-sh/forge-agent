@@ -33,13 +33,15 @@ npm start
 
 The server opens your browser and listens on `http://127.0.0.1:4317/` by default. Leave the terminal open while you work.
 
-1. Open **模型与设置 → 服务 → 添加服务**. Enter the protocol, base URL and credentials. Select or enter a model ID, test the connection and save. Local providers can explicitly use keyless mode.
+**Want a preview first?** If no model is available, click [**查看交付示例**](docs/assets/delivery-example.png) in a new chat. Expand the failed shipping test and the rerun, then inspect the one-line fix. This read-only recording needs no key. Viewing it never calls a model, runs commands or accesses your project.
+
+1. Click **添加模型服务** to open the form directly, or go to **模型与设置 → 服务**. Enter the protocol, base URL and credentials. Select or enter a model ID, test the connection and save. Local providers can explicitly use keyless mode.
 2. Select a project and review its trust settings. Choose **Ask** to explore the code, **Plan** to draft a plan, or **Agent** to allow edits and commands.
 3. Send the task. Open **查看变更** for the diff and **执行记录** for the execution record. Check the patch against the original request before accepting it.
 
 Supported protocols include OpenAI Chat Completions, Responses and Anthropic Messages. A remote provider may receive your prompts and relevant code.
 
-**Try the examples without model credentials.** After installing dependencies, run `npm run test:direct` for the 16 delivery scenarios followed by 36 [test target checks](docs/evaluations/direct-targets-2026-12-28.md#english-summary). The suites overlap. With Chrome, Chromium or Edge installed, run `npm run test:web` to generate screenshots in `.forge-agent/web-audit/`.
+**Reproduce the checks locally.** After installing dependencies, run `npm run test:direct` for the 16 delivery scenarios followed by 36 [test target checks](docs/evaluations/direct-targets-2026-12-28.md#english-summary). The suites overlap. With Chrome, Chromium or Edge installed, run `npm run test:web` to compare the preview with actual test output and generate screenshots in `.forge-agent/web-audit/`. Both commands use scripted model replies and need no model credentials.
 
 ### Use the terminal
 
