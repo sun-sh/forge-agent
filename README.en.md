@@ -62,7 +62,7 @@ Run `forge-agent` alone for Pi's terminal UI. `check` runs configured project ve
 
 | What you see | What it means | What to do |
 | --- | --- | --- |
-| 仍有测试失败 or 修改的测试未通过 | A failure after editing code or tests remains unresolved | Inspect the output and rerun the same target with the same filters |
+| 仍有测试失败 or 修改的测试未通过 | An earlier failure can remain unresolved after a later pass | Check the execution log and rerun the same target in the original environment with the original filters |
 | 原失败用例未确认通过 | The rerun may have skipped the original failing case | Check skip conditions and verify that the original case actually passed |
 | 部分改动待补测 | For example, shipping and tax changed but only shipping was tested | Run the listed tax tests or select **让 Agent 复查** |
 | 测试失败，改动归属待确认 | The host saw a failure but lacks a reliable baseline to attribute the change | Compare the execution log with the changes and rerun the failed target |
@@ -101,7 +101,8 @@ Local data defaults to `~/.forge-agent`. Set `FORGE_AGENT_HOME` to override it. 
 ## Evidence and development
 
 - [Delivery regression tests](docs/evaluations/direct-delivery-2026-12-27.md) and [targeted reruns](docs/evaluations/direct-targets-2026-12-28.md#english-summary) cover unresolved failures, skipped cases, partial testing across modules and stale results. Scripted responses test product behavior. They cannot measure a model's ability to fix bugs.
-- In the [December 24, 2026 live comparison](docs/evaluations/direct-vs-bare-pi-2026-12-24.md), tuned Direct (`a3a66a6`) and Forge with Direct extensions disabled (`063fe73`) each resolved **4/6** attempts across three repositories with two repetitions. Each finished two unresolved attempts. Both arms used the Forge host. These changes have no new paid-model score.
+- In the [December 28, 2026 Pylint rerun](docs/evaluations/pylint-live-2026-12-28.md#english-summary) on `cc29c94`, both patches passed official grading. Direct stopped with unresolved local failures. The control added a test, violating the evaluator's integrity rule. Each arm delivered **0/1** completed, accepted patches. Subsequent prompt changes have only been checked offline.
+- In the [December 24, 2026 live comparison](docs/evaluations/direct-vs-bare-pi-2026-12-24.md), tuned Direct (`a3a66a6`) and Forge with Direct extensions disabled (`063fe73`) each resolved **4/6** attempts across three repositories with two repetitions. Each finished two unresolved attempts. Both arms used the Forge host.
 - See the [three-arm baseline](docs/evaluations/swebench-ablation-2026-12-23.md), [paired rerun](docs/evaluations/swebench-ablation-2026-12-24.md), [failure analysis](docs/evaluations/failure-attribution-2026-12-24.md) and [earlier five-task comparison](docs/evaluations/swebench-ablation-2026-11-12.md). The [live workflow](.github/workflows/swebench-real.yml) requires provider credentials. The [regrading workflow](.github/workflows/swebench-regrade.yml) uses retained patches.
 
 ```bash

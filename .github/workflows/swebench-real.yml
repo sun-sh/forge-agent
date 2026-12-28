@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       instance_ids:
-        description: Three comma-separated instance IDs from the frozen Lite-20 cohort
+        description: One or more comma-separated instance IDs from the frozen Lite-20 cohort
         required: true
         default: scikit-learn__scikit-learn-13584,pallets__flask-4045,matplotlib__matplotlib-23563
         type: string
@@ -68,8 +68,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
-      BENCHMARK_API_KEY: ${{ secrets.FORGE_BENCHMARK_API_KEY }}
-      BENCHMARK_BASE_URL: ${{ secrets.FORGE_BENCHMARK_BASE_URL }}
       BENCHMARK_PROVIDER: ${{ inputs.provider_id }}
       BENCHMARK_MODEL_ID: ${{ inputs.model_id }}
       BENCHMARK_API: ${{ inputs.api }}
@@ -103,6 +101,9 @@ jobs:
           .venv-swebench/bin/python -m pip install -r evals/swebench-lite/harness-requirements.txt
 
       - name: Check benchmark credentials without printing them
+        env:
+          BENCHMARK_API_KEY: ${{ secrets.FORGE_BENCHMARK_API_KEY }}
+          BENCHMARK_BASE_URL: ${{ secrets.FORGE_BENCHMARK_BASE_URL }}
         run: |
           test -n "$BENCHMARK_API_KEY" || { echo 'Missing FORGE_BENCHMARK_API_KEY repository secret'; exit 1; }
           test -n "$BENCHMARK_BASE_URL" || { echo 'Missing FORGE_BENCHMARK_BASE_URL repository secret'; exit 1; }
@@ -132,6 +133,9 @@ jobs:
             --output .forge-agent/swebench-real-validation
 
       - name: Create isolated model configuration
+        env:
+          BENCHMARK_API_KEY: ${{ secrets.FORGE_BENCHMARK_API_KEY }}
+          BENCHMARK_BASE_URL: ${{ secrets.FORGE_BENCHMARK_BASE_URL }}
         run: |
           mkdir -p .forge-agent/swebench-real-config
           node --input-type=module <<'NODE'
@@ -177,30 +181,34 @@ jobs:
             --output .forge-agent/swebench-real-run
 
       - name: Export resolution and Forge completion table
-        if: always()
+        if: always() && hashFiles('.forge-agent/swebench-real-run/report.json') != ''
         run: |
           node --input-type=module <<'NODE'
           import { readFile, writeFile } from 'node:fs/promises';
+          import { resolutionTable } from './scripts/swebench-protocol.mjs';
           const report = JSON.parse(await readFile('.forge-agent/swebench-real-run/report.json', 'utf8'));
-          const rows = report.results ?? [];
-          const header = ['instance_id', 'workflow', 'run', 'official_resolved', 'execution_finished', 'result_status', 'acceptance_status', 'resolution_claimed', 'forge_completed', 'accepted', 'false_completion', 'false_resolution_claim', 'infrastructure_failure'];
-          const value = (entry) => entry === null || entry === undefined ? '' : String(entry);
-          const lines = [header.join('\t'), ...rows.map((row) => [row.instanceId, row.workflow, row.run, row.officialResolved, row.executionFinished, row.resultStatus, row.acceptanceStatus, row.resolutionClaimed, row.completed, row.accepted, row.falseCompletion, row.falseResolutionClaim, row.infrastructureFailure].map(value).join('\t'))];
-          await writeFile('.forge-agent/swebench-real-run/resolution-vs-forge.tsv', lines.join('\n') + '\n');
-          console.log(lines.join('\n'));
+          const table = resolutionTable(report.results ?? []);
+          await writeFile('.forge-agent/swebench-real-run/resolution-vs-forge.tsv', table);
+          process.stdout.write(table);
           NODE
 
       - name: Remove temporary model configuration
         if: always()
         run: rm -rf .forge-agent/swebench-real-config
 
+      - name: Prepare grading evidence without private sessions
+        id: evidence
+        if: always() && hashFiles('.forge-agent/swebench-real-validation/cohort-validation.json') != ''
+        env:
+          BENCHMARK_API_KEY: ${{ secrets.FORGE_BENCHMARK_API_KEY }}
+          BENCHMARK_BASE_URL: ${{ secrets.FORGE_BENCHMARK_BASE_URL }}
+        run: node scripts/swebench-artifact.mjs real
+
       - name: Upload real-model evaluation evidence
-        if: always()
+        if: always() && steps.evidence.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: swebench-real-evidence-${{ github.run_id }}
-          path: |
-            .forge-agent/swebench-real-run
-            .forge-agent/swebench-real-validation
-          if-no-files-found: warn
+          path: .forge-agent/swebench-artifact
+          if-no-files-found: error
           retention-days: 14

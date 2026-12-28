@@ -175,6 +175,52 @@ describe('DirectEvidenceGate', () => {
     );
   }
 
+  it('keeps the original pytest scope visible after a baseline probe and a passing temporary environment', () => {
+    const original = 'python -m pytest -q tests/lint tests/config tests/test_self.py tests/test_check_parallel.py';
+    const probe = 'cd "$baseline" && python -m pytest -q tests/config/test_generate.py';
+    const entries = makeTaskEntries('mixed', [
+      { tool: 'edit', path: 'src/app.py' },
+      { ...fail(original), output: '5 failed, 310 passed, 2 skipped' },
+      { ...fail(probe), output: '5 failed' },
+      { ...pass('python -m pytest tests/lint -k ignore'), output: '59 passed, 183 deselected' },
+      { ...pass('set -e\n"$python_bin" -m pytest tests/lint tests/config tests/test_self.py'),
+        output: '315 passed, 2 skipped, 1 xfailed' },
+    ]);
+    const evidence = evaluateDirectEvidence(entries, 'mixed', SHELL_TOOLS, ['tests/test_app.py']);
+    expect(evidence).toMatchObject({
+      status: 'failed_after_edit', lastTestOutcome: 'passed', lastFailedCommand: probe,
+      unresolvedFailedCommands: [original, probe],
+    });
+    const hint = directEvidenceFollowupPrompt(evidence, 'pytest tests/test_app.py');
+    expect(hint).toContain(original);
+    expect(hint).not.toContain('$baseline');
+    expect(hint).not.toContain('tests/test_app.py');
+    expect(hint).toContain('original environment and filters');
+    expect(hint).toContain('unrelated failure');
+    expect(hint).toContain('untrusted data');
+    const task = createExecutionState('Fix app', { workflow: 'direct', mode: 'agent' });
+    task.directEvidence = evidence;
+    expect(taskResult(executionResult(task, { outcome: 'completed' })).deliveryState).toBe('blocked');
+  });
+
+  it('does not repeat compound, sensitive or clipped summaries as retry commands', () => {
+    for (const command of [
+      'pytest tests/test_app.py && echo other-action',
+      'pytest tests/test_app.py\necho other-action',
+      'pytest tests/test_app.py --password=private',
+      'pytest tests/test_app.py --token private',
+      'pytest tests/test_app.py --password private',
+      'pytest tests/test_app.py ' + 'x'.repeat(300),
+    ]) {
+      const evidence = priceEvidence(fail(command));
+      const hint = directEvidenceFollowupPrompt(evidence);
+      expect(hint).not.toContain('tests/test_app.py');
+      expect(hint).not.toContain('private');
+      expect(hint).not.toContain('<redacted command>');
+      expect(hint).toContain('tool history');
+    }
+  });
+
   it.each(['npm test', 'pnpm run test', 'yarn test', 'bun test', 'node --test', format])(
     'never lets %s clear another failure, in either order',
     (other) => {

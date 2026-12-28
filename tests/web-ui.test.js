@@ -283,6 +283,26 @@ describe('safe agent output', () => {
     expect(directTestView({ ...task, result: { directTestEvidence: 'unmatched_after_edit' } }).tone).toBe('warning');
     expect(directTestView({ ...task, directEvidence: { status: 'passed_after_edit', matchedTests: ['a'], affectedTests: ['a', 'b'] } }).detail).toContain('1 个候选未确认');
   });
+  it('explains a later pass without offering to run a clipped diagnostic script', () => {
+    const task = { kind: 'change', workflow: 'direct', status: 'needs_attention' };
+    const script = 'set -e\ncd "$baseline" && python -m pytest tests/test_app.py';
+    const directEvidence = {
+      status: 'failed_after_edit', lastFailedCommand: script, lastTestOutcome: 'passed',
+      unresolvedFailedCommands: ['python -m pytest tests', script],
+    };
+    const view = directTestView({ ...task, directEvidence });
+    expect(view.tone).toBe('failed');
+    expect(view.detail).toContain('2 条');
+    expect(view.detail).toContain('执行记录');
+    expect(view.detail).toContain('通过');
+    expect(view.detail).not.toContain('$baseline');
+    const atLimit = { ...directEvidence, unresolvedFailedCommands: Array(12).fill(script) };
+    expect(directTestView({ ...task, directEvidence: atLimit }).detail).toContain('至少有 12 条');
+    for (const command of [script, '<redacted command>', 'pytest --token private', 'pytest ' + 'x'.repeat(293)]) {
+      const legacy = { status: 'failed_after_edit', lastFailedCommand: command };
+      expect(directTestView({ ...task, directEvidence: legacy }).detail).not.toContain(command);
+    }
+  });
   it('renders untrusted test paths as text and never presents historical passes as fresh', async () => {
     const { window, app } = await client();
     app.state.sessionId = 'unsafe-file';
