@@ -60,8 +60,15 @@ await withDirectFixture(async ({ execute, recheck, api, temp }) => {
       mobile: false,
     });
   const capture = async (name) => {
+    await waitFor(
+      "innerWidth > 660 || document.getElementById('sidebar').getBoundingClientRect().right <= 0",
+    );
     await evaluate(
       'document.fonts.ready.then(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))))',
+    );
+    assert.ok(
+      !(await evaluate('document.body.innerText')).includes(temp),
+      'Temporary path visible in ' + name,
     );
     const { data } = await cdp('Page.captureScreenshot', { format: 'png' });
     await writeFile(join(output, name + '.png'), Buffer.from(data, 'base64'));
@@ -79,7 +86,7 @@ await withDirectFixture(async ({ execute, recheck, api, temp }) => {
       await cdp('Input.dispatchMouseEvent', { type, button: 'left', clickCount: 1, ...point });
     }
   };
-  const restore = async ({ snapshot, project }, label) => {
+  const restore = async ({ snapshot, project }, label, checkName = '运费模块语法') => {
     const active = { id: snapshot.id, path: snapshot.sessionFile, project };
     await evaluate(
       `sessionStorage.setItem('pforge.activeSession', ${JSON.stringify(JSON.stringify(active))}); localStorage.setItem('forge.selectedProject.v1',${JSON.stringify(JSON.stringify(project))})`,
@@ -90,7 +97,7 @@ await withDirectFixture(async ({ execute, recheck, api, temp }) => {
     );
     assert.equal(
       await evaluate("document.querySelector('#delivery-validation').innerText"),
-      '配置检查通过 · 运费模块语法',
+      '配置检查通过 · ' + checkName,
     );
   };
   const checkHistory = async () => {
@@ -242,6 +249,104 @@ await withDirectFixture(async ({ execute, recheck, api, temp }) => {
       /当前任务没有可重新检查/,
     );
 
+    const configured = await execute({
+      name: 'checkout-configured',
+      files,
+      verify: [{ name: '运费回归测试', command: run }],
+      message,
+      steps: [edit('total >= FREE_SHIPPING')],
+      reply: '已调整运费边界，项目配置会运行运费测试。',
+    });
+    assert.equal(configured.sawNudge, false);
+    assert.equal(configured.snapshot.task.directEvidence.testRunsAfterEdit, 0);
+    await restore(configured, '配置中的相关测试通过', '运费回归测试');
+    assert.ok(await evaluate("!document.querySelector('#delivery-recheck').offsetHeight"));
+    await layout();
+
+    const skipped = await execute({
+      name: 'checkout-skipped',
+      files: {
+        ...files,
+        'shipping.test.cjs': [
+          "const test = require('node:test');",
+          "const assert = require('node:assert/strict');",
+          "const { shippingFee } = require('./shipping.cjs');",
+          "test('exact threshold', { skip: shippingFee(98) === 7 }, () => assert.equal(shippingFee(99), 0));",
+          "test('above threshold', () => assert.equal(shippingFee(100), 0));",
+        ].join('\n'),
+      },
+      verify,
+      message,
+      steps: [
+        edit('total >= FREE_SHIPPING + 1'),
+        run,
+        {
+          name: 'edit',
+          arguments: {
+            path: 'shipping.cjs',
+            edits: [{ oldText: 'STANDARD_FEE = 8', newText: 'STANDARD_FEE = 7' }],
+          },
+        },
+        run,
+      ],
+      reply: '第二次运行跳过了原先失败的边界用例，仍需复测。',
+    });
+    assert.equal(skipped.snapshot.task.result.deliveryState, 'blocked');
+    await restore(skipped, '原失败用例未确认通过');
+    assert.ok(
+      await evaluate(
+        "document.querySelector('#delivery-recheck').offsetHeight > 0 && document.querySelector('#delivery-test-detail').innerText.includes('shipping.test.cjs')",
+      ),
+    );
+    await layout();
+    await click('#delivery-changes');
+    await waitFor("document.querySelector('#changes-diff').innerText.includes('STANDARD_FEE = 7')");
+    await capture('delivery-skipped');
+    await click('#changes-close');
+
+    const modules = await execute({
+      name: 'checkout-modules',
+      files: {
+        ...files,
+        'tax.cjs': 'module.exports = () => 0;\n',
+        'tax.test.cjs':
+          "require('node:test')('tax', () => require('node:assert/strict').equal(require('./tax.cjs')(), 6));\n",
+      },
+      verify,
+      message: '修复满 99 元免运费的边界，将税金改为 6 元，运行两组测试。',
+      steps: [
+        edit('total >= FREE_SHIPPING'),
+        {
+          name: 'write',
+          arguments: { path: 'tax.cjs', content: 'module.exports = () => 6;\n' },
+        },
+        run,
+      ],
+      reply: '运费测试通过，税金测试还没有运行。',
+    });
+    assert.equal(modules.snapshot.task.result.deliveryState, 'needs_test_evidence');
+    await restore(modules, '部分改动待补测');
+    const detail = await evaluate("document.querySelector('#delivery-test-detail').innerText");
+    assert.ok(detail.includes('shipping.test.cjs') && detail.includes('tax.test.cjs'));
+    await layout();
+    await click('#delivery-changes');
+    await waitFor(
+      "document.querySelector('#changes-diff').innerText.includes('total >= FREE_SHIPPING')",
+    );
+    await capture('delivery-partial');
+    await click('#changes-close');
+    await viewport(390, 844);
+    await waitFor("document.getElementById('sidebar').getBoundingClientRect().right <= 0");
+    await layout();
+    await capture('delivery-partial-mobile');
+    const allChecked = await recheck(modules, [run, 'node --test tax.test.cjs'], () =>
+      click('#delivery-recheck'),
+    );
+    assert.equal(allChecked.snapshot.task.result.deliveryState, 'ready_for_user_acceptance');
+    await waitFor(
+      "document.querySelector('#delivery-test-label')?.innerText === '相关测试通过' && !document.querySelector('#delivery-recheck').offsetHeight",
+    );
+    await viewport(1440, 1000);
     const standalone = await execute({
       name: 'checkout-unconfigured',
       files,
@@ -265,7 +370,7 @@ await withDirectFixture(async ({ execute, recheck, api, temp }) => {
     await assert.rejects(api(taskPath + '/recheck', {}), /恢复会话/);
     assert.deepEqual(failures, []);
     console.log(
-      'Direct delivery browser checks passed: real diff, files, execution record, failed target despite passing checks, 1440px and 390px.',
+      'Passed Direct delivery checks for diffs, files, history, failed and skipped cases, configured checks and multi-file rechecks at 1440px and 390px.',
     );
   } catch (error) {
     await capture('delivery-failure').catch(() => {});

@@ -5,13 +5,19 @@ import { describe, expect, it } from 'vitest';
 import { createExecutionState } from '../src/task/controller.js';
 import {
   directEvidenceFollowupPrompt,
+  pendingDirectTests,
   evaluateDirectEvidence,
   shouldNudgeDirectEvidence,
   refreshDirectEvidence,
 } from '../src/task/direct-evidence.js';
 import { executionResult } from '../src/task/lifecycle.js';
 import { taskResult } from '../src/task/result.js';
-import { discoverAffectedTests } from '../src/verification/test-discovery.js';
+import { captureWorkspace } from '../src/verification/evidence.js';
+import {
+  discoverAffectedTests,
+  groupTestCandidates,
+  rankedTestFiles,
+} from '../src/verification/test-discovery.js';
 
 import {
   createDirectEvidenceTracker,
@@ -120,6 +126,36 @@ describe('discoverAffectedTests', () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+
+  it('keeps weak same-folder and cross-package candidates out when a strong target exists', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'forge-test-discovery-strength-'));
+    try {
+      await mkdir(join(root, 'shipping'), { recursive: true });
+      await mkdir(join(root, 'packages', 'cart', 'src'), { recursive: true });
+      await mkdir(join(root, 'packages', 'other', 'src'), { recursive: true });
+      await mkdir(join(root, 'src'), { recursive: true });
+      for (const file of [
+        'shipping/price.cjs',
+        'shipping/price.test.cjs',
+        'shipping/format.test.cjs',
+        'packages/cart/src/price.cjs',
+        'packages/cart/src/price.test.cjs',
+        'packages/other/src/price.test.cjs',
+        'src/index.cjs',
+        'src/index.test.cjs',
+      ])
+        await writeFile(join(root, file), '');
+      expect(await discoverAffectedTests(root, ['shipping/price.cjs'])).toEqual([
+        'shipping/price.test.cjs',
+      ]);
+      expect(await discoverAffectedTests(root, ['packages/cart/src/price.cjs'])).toEqual([
+        'packages/cart/src/price.test.cjs',
+      ]);
+      expect(await discoverAffectedTests(root, ['src/index.cjs'])).toEqual(['src/index.test.cjs']);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('DirectEvidenceGate', () => {
@@ -184,6 +220,104 @@ describe('DirectEvidenceGate', () => {
     expect(shouldNudgeDirectEvidence(evidence)).toBe(true);
     expect(directEvidenceFollowupPrompt(evidence)).toContain('price.test.cjs');
     expect(directEvidenceFollowupPrompt(evidence)).not.toContain('no test execution');
+  });
+
+  it('requires a passing target for each independently paired change', () => {
+    const tax = { tool: 'edit', path: 'tax.cjs' } as const;
+    const taxTest = 'node --test tax.test.cjs';
+    const paths = ['price.test.cjs', 'price.spec.cjs', 'tax.test.cjs'];
+    const read = (...steps: Parameters<typeof makeTaskEntries>[1]) =>
+      evaluateDirectEvidence(
+        makeTaskEntries('task', [edit, tax, ...steps]),
+        'task',
+        SHELL_TOOLS,
+        paths,
+      );
+    const partial = read(pass(price));
+    expect(partial.status).toBe('partial_after_edit');
+    expect(partial.matchedTests).toEqual(['price.test.cjs']);
+    expect(partial.testTargets).toContainEqual({
+      source: 'tax.cjs',
+      test: 'tax.test.cjs',
+      relation: 'paired',
+    });
+    expect(pendingDirectTests(partial)).toEqual(['tax.test.cjs']);
+    expect(shouldNudgeDirectEvidence(partial)).toBe(true);
+    expect(directEvidenceFollowupPrompt(partial)).toContain('tax.test.cjs');
+    expect(directEvidenceFollowupPrompt(partial)).not.toContain('price.test.cjs');
+    expect(read(pass(taxTest), pass(price)).status).toBe('passed_after_edit');
+    expect(read(pass('node --test price.spec.cjs tax.test.cjs')).status).toBe('passed_after_edit');
+    expect(read(fail(taxTest), pass(price)).status).toBe('failed_after_edit');
+    expect(read(pass(price), tax, pass(taxTest)).status).toBe('partial_after_edit');
+    const sources = Array.from({ length: 13 }, (_, i) => 'module' + i + '.cjs');
+    const tests = sources.map((source) => source.replace('.cjs', '.test.cjs'));
+    const many = evaluateDirectEvidence(
+      makeTaskEntries('many', [pass('node --test ' + tests.slice(0, 12).join(' '))]),
+      'many',
+      SHELL_TOOLS,
+      tests,
+      sources,
+    );
+    expect(many).toMatchObject({ status: 'partial_after_edit', discoveryIncomplete: true });
+    expect(pendingDirectTests(many)).toEqual(['module12.test.cjs']);
+  });
+
+  it('keeps weak suggestions out of matches even when no paired candidate exists', () => {
+    const source = 'packages/cart/shipping/price.cjs';
+    const other = 'packages/other/shipping/price.test.cjs';
+    const format = 'packages/cart/shipping/format.test.cjs';
+    const groups = groupTestCandidates([source], [other, format]);
+    expect(groups[0]?.relation).toBe('suggested');
+    const candidates = rankedTestFiles(groups);
+    expect(candidates).toContain(other);
+    expect(candidates).toContain(format);
+    const task = makeTaskEntries('weak', [
+      { tool: 'write', path: source },
+      pass('node --test ' + other),
+      pass('node --test ' + format),
+    ]);
+    expect(
+      evaluateDirectEvidence(task, 'weak', SHELL_TOOLS, candidates, [], { groups }),
+    ).toMatchObject({
+      status: 'unmatched_after_edit',
+      matchedTests: [],
+      passedTestsAfterEdit: 2,
+    });
+    const mirror = groupTestCandidates(
+      ['packages/cart/src/price.ts'],
+      ['packages/cart/tests/price.test.ts', other],
+    );
+    expect(mirror).toEqual([
+      {
+        source: 'packages/cart/src/price.ts',
+        tests: ['packages/cart/tests/price.test.ts'],
+        relation: 'paired',
+      },
+    ]);
+  });
+
+  it('refreshes the current partial result separately from stale passes', () => {
+    const digest = 'a'.repeat(64);
+    const entries = makeTaskEntries('both', [
+      edit,
+      pass(price),
+      { tool: 'edit', path: 'tax.cjs' },
+      pass('node --test tax.test.cjs'),
+    ]);
+    const evidence = evaluateDirectEvidence(
+      entries,
+      'both',
+      SHELL_TOOLS,
+      ['price.test.cjs', 'tax.test.cjs'],
+      [],
+      { workspaceDigest: digest },
+    );
+    expect(evidence).toMatchObject({ status: 'partial_after_edit', workspaceDigest: digest });
+    expect(evidence.staleAfterPass).toBeUndefined();
+    expect(pendingDirectTests(evidence)).toEqual(['price.test.cjs']);
+    const stale = refreshDirectEvidence(evidence, 'b'.repeat(64));
+    expect(stale.staleAfterPass).toBe(true);
+    expect(pendingDirectTests(stale)).toEqual(['price.test.cjs', 'tax.test.cjs']);
   });
 
   it('does not clear a failure by editing, changing only filename case or changing filters', () => {
@@ -253,6 +387,124 @@ describe('DirectEvidenceGate', () => {
     expect(priceEvidence(aggregate, pass(price)).status).toBe('passed_after_edit');
   });
 
+  it.each(['tap', 'spec'])(
+    'requires the original failed case on a %s rerun, including rechecks',
+    (reporter) => {
+      const row = (name: string, result: 'ok' | 'fail' | 'skip') =>
+        reporter === 'tap'
+          ? (result === 'fail' ? 'not ok' : 'ok') +
+            ' 1 - ' +
+            name +
+            (result === 'skip' ? ' # SKIP' : '')
+          : { ok: '✔', fail: '✖', skip: '﹣' }[result] +
+            ' ' +
+            name +
+            ' (1.1ms)' +
+            (result === 'skip' ? ' # pending' : '');
+      const run = (a: 'ok' | 'fail' | 'skip', b: 'ok' | 'fail' | 'skip', title = 'price total') => {
+        const summary =
+          '# tests 2\n# pass 1\n# fail ' +
+          Number(a === 'fail' || b === 'fail') +
+          '\n# skipped ' +
+          Number(a === 'skip' || b === 'skip');
+        return {
+          ...pass(price),
+          output: [
+            row(title, a),
+            row('format', b),
+            reporter === 'tap' ? summary : summary.replaceAll('#', 'ℹ'),
+          ].join('\n'),
+        };
+      };
+      const bad = run('fail', 'ok');
+      const missed = run('skip', 'ok');
+      const fixed = run('ok', 'skip');
+      expect(priceEvidence(bad, edit, missed)).toMatchObject({
+        status: 'failed_after_edit',
+        failedCasesUnconfirmed: true,
+        matchedTests: [],
+        unresolvedFailedCommands: [price],
+      });
+      expect(priceEvidence(bad, edit, fixed).status).toBe('passed_after_edit');
+      expect(priceEvidence(bad, edit, run('ok', 'skip', 'format')).status).toBe(
+        'failed_after_edit',
+      );
+      expect(priceEvidence(bad, edit, run('ok', 'skip', 'renamed')).status).toBe(
+        'failed_after_edit',
+      );
+      expect(priceEvidence(bad, run('ok', 'fail'), fixed).status).toBe('failed_after_edit');
+      const initial = makeTaskEntries('first', [edit, bad]);
+      const retry = makeTaskEntries('second', [edit, missed]);
+      retry[0]!.data = { id: 'second', resumeOf: 'first' };
+      const evidence = evaluateDirectEvidence([...initial, ...retry], 'second', SHELL_TOOLS, [
+        'price.test.cjs',
+      ]);
+      expect(evidence.status).toBe('failed_after_edit');
+      expect(JSON.stringify(evidence)).not.toContain('price total');
+    },
+  );
+
+  it('does not infer a repair from ambiguous, truncated or stale output', () => {
+    const partial = { ...pass(price), output: '# tests 2\n# pass 1\n# fail 0\n# skipped 1' };
+    expect(priceEvidence(fail(price), partial).status).toBe('failed_after_edit');
+    expect(
+      priceEvidence(fail(price), {
+        ...partial,
+        output: '    ok 1 - price\n    ok 2 - format # SKIP\n' + partial.output,
+      }).status,
+    ).toBe('failed_after_edit');
+    const entries = makeTaskEntries('task', [edit, fail(price), pass(price)]);
+    const read = () => evaluateDirectEvidence(entries, 'task', SHELL_TOOLS, ['price.test.cjs']);
+    const message = entries.at(-1)!.message as { details?: unknown; structuredContent?: unknown };
+    message.details = { truncation: { truncated: true } };
+    expect(read().status).toBe('failed_after_edit');
+    message.details = undefined;
+    message.structuredContent = { exit_code: 1 };
+    expect(read().failedTestsAfterEdit).toBe(2);
+    message.structuredContent = undefined;
+    expect(
+      evaluateDirectEvidence(entries, 'task', SHELL_TOOLS, ['price.test.cjs'], [], {
+        stalePassIds: new Set(['call-3']),
+      }).status,
+    ).toBe('failed_after_edit');
+  });
+
+  it('records test-only changes separately and invalidates earlier passes', () => {
+    const testEdit = { tool: 'write', path: 'price.test.cjs' } as const;
+    const read = (...steps: Parameters<typeof makeTaskEntries>[1]) =>
+      evaluateDirectEvidence(makeTaskEntries('tests', steps), 'tests', SHELL_TOOLS);
+    expect(read(testEdit, fail(price))).toMatchObject({
+      status: 'failed_after_edit',
+      editedCodeFiles: [],
+      editedTestFiles: ['price.test.cjs'],
+      affectedTests: ['price.test.cjs'],
+    });
+    expect(read(testEdit, pass(price)).status).toBe('passed_after_edit');
+    expect(read(testEdit, pass(format)).status).toBe('unmatched_after_edit');
+    expect(read(testEdit, pass(price), testEdit).staleAfterPass).toBe(true);
+    expect(read(testEdit, fail(price), testEdit, pass(format)).status).toBe('failed_after_edit');
+  });
+
+  it('keeps unattributed failures visible without inventing a changed file or a baseline', () => {
+    const entries = makeTaskEntries('task', [fail(price), pass(format)]);
+    const result = entries[2]!.message as { details?: unknown };
+    result.details = { forgeDirectUnattributed: true };
+    const read = () => evaluateDirectEvidence(entries, 'task', SHELL_TOOLS);
+    expect(read()).toMatchObject({
+      status: 'failure_unattributed',
+      editedCodeFiles: [],
+      lastFailedCommand: price,
+    });
+    expect(shouldNudgeDirectEvidence(read())).toBe(true);
+    const task = createExecutionState('Fix price', { workflow: 'direct', mode: 'agent' });
+    task.directEvidence = read();
+    expect(taskResult(executionResult(task, { outcome: 'completed' })).deliveryState).toBe(
+      'needs_test_evidence',
+    );
+    result.details = { forgeDirectChange: null };
+    expect(read().status).toBe('no_code_edits');
+  });
+
   it('carries unresolved failures but never fresh passes across explicit rechecks', () => {
     const attempt = (
       id: string,
@@ -308,6 +560,34 @@ describe('DirectEvidenceGate', () => {
     });
   });
 
+  it.each(['stalePassIds', 'unconfirmedPassIds'] as const)(
+    'preserves a rejected repair across rechecks when its original tracker is gone (%s)',
+    (flag) => {
+      const first = makeTaskEntries('first', [edit, fail(price), edit, pass(price)]);
+      const candidates = ['price.test.cjs'];
+      const saved = evaluateDirectEvidence(first, 'first', SHELL_TOOLS, candidates, [], {
+        [flag]: new Set(['call-4']),
+      });
+      expect(saved.status).toBe('failed_after_edit');
+      first.push({
+        type: 'custom',
+        customType: 'pforge.task',
+        data: { id: 'first', directEvidence: saved },
+      });
+      const retry = makeTaskEntries('retry', [pass(format)]);
+      retry[0]!.data = { id: 'retry', resumeOf: 'first' };
+      const fixed = makeTaskEntries('fixed', [edit, pass(price)]);
+      fixed[0]!.data = { id: 'fixed', resumeOf: 'retry' };
+      const read = (id: string) =>
+        evaluateDirectEvidence([...first, ...retry, ...fixed], id, SHELL_TOOLS, candidates);
+      expect(read('retry')).toMatchObject({
+        status: 'failed_after_edit',
+        unresolvedFailedCommands: [price],
+      });
+      expect(read('fixed').status).toBe('passed_after_edit');
+    },
+  );
+
   it.each([
     { changed: null, expected: 'unmatched_after_edit' },
     { changed: 'price.cjs', expected: 'failed_after_edit' },
@@ -323,6 +603,79 @@ describe('DirectEvidenceGate', () => {
       ]);
       expect(evidence.status).toBe(expected);
       expect(evidence.unresolvedFailedCommands).toEqual(changed ? [price] : undefined);
+    }
+  });
+
+  it('accepts independent whole-file checks only on the same verified workspace and never clears a tool failure', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'forge-configured-target-'));
+    try {
+      await writeFile(join(root, 'price.cjs'), '');
+      await writeFile(join(root, 'price.test.cjs'), '');
+      const task = createExecutionState('Fix price', { workflow: 'direct', mode: 'agent' });
+      const workspace = await captureWorkspace(root);
+      expect(workspace.digest).toBeTruthy();
+      const output = 'ok 1 - target\n# tests 1\n# pass 1\n# fail 0';
+      const read = async (
+        command: string,
+        result = output,
+        freshness: 'current' | 'stale' = 'current',
+        failing = false,
+      ) => {
+        task.verification = {
+          status: 'passed',
+          attempts: 0,
+          report: {
+            passed: true,
+            summary: 'PASS',
+            results: [
+              { name: 'test', command, output: result, passed: true, exitCode: 0, durationMs: 1 },
+            ],
+          },
+          evidence: { freshness, configHash: 'a'.repeat(64), workspace },
+        };
+        const entries = makeTaskEntries(task.id, failing ? [edit, fail(price)] : [edit]);
+        return collectWebDirectEvidence(root, task, entries, [
+          { name: 'bash', sourceInfo: { source: 'builtin' } },
+        ]);
+      };
+      expect(await read('node --test --test-reporter tap ./price.test.cjs')).toMatchObject({
+        status: 'passed_after_edit',
+        matchedTests: [],
+        configuredTests: ['price.test.cjs'],
+        testRunsAfterEdit: 0,
+        workspaceDigest: workspace.digest,
+      });
+      for (const command of [
+        format,
+        'node --check price.cjs',
+        'npm test',
+        price + ' format.test.cjs',
+        price + ' && echo done',
+        'node --test --test-name-pattern=target price.test.cjs',
+      ]) {
+        expect((await read(command)).status).toBe('missing_after_edit');
+      }
+      expect((await read(price, '# tests 1\n# pass 1\n# fail 0')).status).toBe(
+        'missing_after_edit',
+      );
+      expect(
+        (
+          await read(
+            price,
+            'ok 1 - target\nok 2 - another # SKIP\n# tests 2\n# pass 1\n# fail 0\n# skipped 1',
+          )
+        ).status,
+      ).toBe('missing_after_edit');
+      expect((await read(price, output, 'stale')).status).toBe('missing_after_edit');
+      expect(await read(price, output, 'current', true)).toMatchObject({
+        status: 'failed_after_edit',
+        unresolvedFailedCommands: [price],
+        configuredTests: ['price.test.cjs'],
+      });
+      await writeFile(join(root, 'price.cjs'), 'changed');
+      expect((await read(price)).status).toBe('missing_after_edit');
+    } finally {
+      await rm(root, { recursive: true, force: true });
     }
   });
 
@@ -378,7 +731,10 @@ describe('DirectEvidenceGate', () => {
   it('keeps a skipped or unrecognised targeted run from clearing a failure', () => {
     for (const output of ['# tests 1\n# pass 0\n# fail 0\n# skipped 1', 'unknown']) {
       const run = { ...pass(price), output };
-      expect(priceEvidence(fail(price), run).status).toBe('failed_after_edit');
+      expect(priceEvidence(fail(price), run)).toMatchObject({
+        status: 'failed_after_edit',
+        failedCasesUnconfirmed: true,
+      });
     }
     expect(priceEvidence(pass(price), edit)).toMatchObject({
       status: 'missing_after_edit',
@@ -386,6 +742,21 @@ describe('DirectEvidenceGate', () => {
       testRunsAfterEdit: 0,
     });
   });
+
+  it.each(['node --test', 'npm test', 'node --test *.test.cjs'])(
+    'does not clear a failure by matching a case name across an unspecified set of files in %s',
+    (command) => {
+      const bad = { ...fail(command), output: 'not ok 1 - total\n# tests 1\n# pass 0\n# fail 1' };
+      const rerun = {
+        ...pass(command),
+        output: 'ok 1 - total\nok 2 - discount # SKIP\n# tests 2\n# pass 1\n# fail 0\n# skipped 1',
+      };
+      expect(priceEvidence(bad, rerun)).toMatchObject({
+        status: 'failed_after_edit',
+        failedCasesUnconfirmed: true,
+      });
+    },
+  );
 
   it('does not mark a skipped affected-tests tool as a successful run', () => {
     expect(

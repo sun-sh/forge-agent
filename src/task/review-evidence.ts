@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { nodeTestReport, type NodeTestReport } from './node-test-report.js';
 
 interface Entry {
   type: string;
@@ -64,47 +65,69 @@ function bounded(text: string, limit: number): BoundedText {
   };
 }
 
+/** Pi can report command state separately from the text it shows the model. */
+export function toolReceiptStatus(
+  error: boolean,
+  output: string,
+  details: unknown,
+  structuredContent: unknown,
+) {
+  const native = structuredContent as { exit_code?: unknown; truncated?: unknown } | undefined;
+  const truncated =
+    native?.truncated === true ||
+    (details as { truncation?: { truncated?: boolean } } | undefined)?.truncation?.truncated ===
+      true ||
+    output.includes('[Forge test output summary: condensed from ');
+  return {
+    failed: error || (typeof native?.exit_code === 'number' && native.exit_code !== 0),
+    truncated,
+  };
+}
+
 export function classifyCommandReceipt(
   command: string,
   output: string,
   toolError: boolean,
-): { kind: 'test' | 'command'; outcome: ReceiptOutcome } {
+  projectRoot?: string,
+): { kind: 'test' | 'command'; outcome: ReceiptOutcome; node?: NodeTestReport } {
   // Navigation hints only. Preserve the original output even when a runner's
   // summary is unfamiliar; an error word in a test name is not a failed test.
   const plain = output.replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, '');
-  const nodeTestsMatch = plain.match(/^(?:#|ℹ)\s*tests\s+(\d+)\b/im);
-  const nodePassMatch = plain.match(/^(?:#|ℹ)\s*pass\s+(\d+)\b/im);
-  const nodeFailMatch = plain.match(/^(?:#|ℹ)\s*fail\s+(\d+)\b/im);
-  const nodeCancelledMatch = plain.match(/^(?:#|ℹ)\s*cancelled\s+(\d+)\b/im);
-  const nodeTests = nodeTestsMatch ? Number(nodeTestsMatch[1]) : undefined;
-  const nodePass = nodePassMatch ? Number(nodePassMatch[1]) : undefined;
-  const nodeFail = nodeFailMatch ? Number(nodeFailMatch[1]) : undefined;
-  const nodeCancelled = nodeCancelledMatch ? Number(nodeCancelledMatch[1]) : 0;
-  const hasNodeSummary =
-    nodeTests !== undefined || nodePass !== undefined || nodeFail !== undefined;
-
+  const node = nodeTestReport(command, plain, projectRoot);
   const test =
     /(?:\b(?:pytest|py\.test|unittest|vitest|jest|mocha|tox)\b|\bruntests\.py\b|\bmanage\.py\s+test\b|\b(?:npm|pnpm|yarn|bun|go|cargo)\s+(?:run\s+)?test\b|\bnode\b[^\n]*\s--test\b|\bbin[\\/]test\b)/i.test(
       command,
     ) ||
-    hasNodeSummary ||
+    Boolean(node) ||
     /\b\d+\s+passed\b|\bno tests? (?:ran|collected|found)\b|^Ran\s+\d+\s+tests?\b/im.test(plain);
   const kind = test ? 'test' : 'command';
+  const exited =
+    /^(?:Command exited(?: with)?(?: code)?|exit(?:ed)?(?: with)?(?: code)?)\s*[:=]?\s*-?[1-9]\d*\b/im.test(
+      plain,
+    );
+  if (toolError || exited || node?.outcome === 'failed')
+    return { kind, outcome: 'failed', ...(node ? { node } : {}) };
+  // Only a standalone Node invocation can let a coherent footer supersede
+  // unstructured prose. Other commands may include a failing upstream runner.
+  const standaloneNode =
+    /^node(?:\.exe)?\s+--test(?:\s|$)/.test(command.trim()) && !/[;&|<>\r\n]/.test(command);
+  if (node && standaloneNode) return { kind, outcome: node.outcome, node };
   // Test runners commonly report expected failures separately. They are
   // evidence about the suite, but not a failed command unless the runner
   // itself reports a non-zero failure/error count.
   const observed = plain.replace(/\bexpected\s+(?:failures?|errors?)\s*(?:[=:]\s*|\s+)\d+\b/gi, '');
   const failed =
-    (nodeFail !== undefined && nodeFail > 0) ||
-    nodeCancelled > 0 ||
     /\b[1-9]\d*\s+(?:failed|failures?|errors?)\b|^(?:FAILED|FAILURES|ERRORS)(?:\s|:|$)|^(?:#|ℹ)\s*fail\s+[1-9]\d*\b|\b(?:failures|errors)\s*[=:]\s*[1-9]\d*\b|^Traceback \(most recent call last\):|\b(?:ModuleNotFoundError|ImportError):|\bNo module named\b|\b(?:command exited|exit(?:ed)?\s+(?:with\s+)?(?:code\s+)?)\s*[1-9]\d*\b/im.test(
       observed,
     );
-  if (toolError || failed) return { kind, outcome: 'failed' };
+  if (failed) return { kind, outcome: 'failed' };
+  if (node) return { kind, outcome: node.outcome, node };
 
   // Jest and Vitest report suite/file counts separately. A passing file
   // is not evidence of a passing test when every case was skipped.
   const testSummary = plain.match(/^\s*Tests:?[ \t]+(\d+[^\r\n]*)$/im)?.[1];
+  // Ordinary program output such as "1 passed payment" is not a Node report.
+  if (standaloneNode && !testSummary) return { kind, outcome: 'unknown' };
   const caseCounts =
     testSummary ?? plain.replace(/^[ \t]*(?:Test (?:Files|Suites)|Snapshots)\b[^\r\n]*/gim, '');
   const hasPositivePassedCount = /\b[1-9]\d*\s+passed\b/i.test(caseCounts);
@@ -117,9 +140,7 @@ export function classifyCommandReceipt(
 
   if (
     test &&
-    (nodeTests === 0 ||
-      (nodePass !== undefined && nodePass === 0 && (nodeFail ?? 0) === 0) ||
-      unittestAllSkipped ||
+    (unittestAllSkipped ||
       (testSummary &&
         !hasPositivePassedCount &&
         /\b(?:skipped|todo|pending|0 (?:total|passed))\b/i.test(testSummary)) ||
@@ -136,8 +157,7 @@ export function classifyCommandReceipt(
       (unittestRanMatch &&
         Number(unittestRanMatch[1]) > 0 &&
         !unittestAllSkipped &&
-        /^OK(?:\s|$)/m.test(plain)) ||
-      (nodePass !== undefined && nodePass > 0 && (nodeFail ?? 0) === 0 && nodeCancelled === 0))
+        /^OK(?:\s|$)/m.test(plain)))
   )
     return { kind, outcome: 'passed' };
   return { kind, outcome: 'unknown' };
@@ -231,12 +251,15 @@ export function reviewCommandEvidence(
         result.omitted++;
         continue;
       }
-      const toolError = message['isError'] === true,
-        classification = classifyCommandReceipt(call.command, output, toolError),
-        sourceTruncation =
-          message['details']?.truncation?.truncated === true
-            ? ('reported' as const)
-            : ('not-reported' as const);
+      const { failed: toolError, truncated } = toolReceiptStatus(
+        message['isError'] === true,
+        output,
+        message['details'],
+        message['structuredContent'],
+      );
+      const classification = classifyCommandReceipt(call.command, output, toolError);
+      if (truncated && classification.outcome !== 'failed') classification.outcome = 'unknown';
+      const sourceTruncation = truncated ? 'reported' : 'not-reported';
       result.commands.push({
         toolCallId: id,
         tool: call.name,

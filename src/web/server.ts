@@ -980,6 +980,7 @@ export async function startWebConsole(
                     session.directEvidenceNudged = true;
                   },
                   getTask: () => session.controller.state,
+                  getChecks: () => session.verification.commands,
                   getBranch: () => session.manager.getBranch(),
                   getTracker: () => {
                     session.directEvidenceTracker ??= createDirectEvidenceTracker();

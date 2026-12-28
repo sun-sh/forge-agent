@@ -51,11 +51,15 @@ The reviewer receives actual staged, unstaged and untracked text patches, marked
 ### Review a change on the delivery card
 
 1. Click a file name to open the file or **查看变更** to review the Git diff. Existing work is marked separately. Changes observed during a task can also come from another program.
-2. Look for a test file or rerun command. A recognizable passing summary and an explicit candidate argument are needed for **相关测试通过**. Partial matches show the remaining candidate count. A package script such as `npm test` alone cannot identify the target. Open **执行记录** to inspect commands, output, project checks and task phases.
-3. Fix failures and rerun the same command with the original selectors and filters. If the result is unconfirmed, stale, unmatched or empty, specify the target explicitly, for example `node --test shipping.test.cjs`. A workspace change can invalidate a previous pass even without `verify`.
+2. Look for a test file or rerun command, including after changes to tests alone. For example, after edits to shipping and tax, testing only shipping leaves the tax file listed under **部分改动待补测**. One matching test file per explicitly linked change is enough. Other candidates remain visible for inspection. Open **执行记录** for commands, output, project checks and task phases.
+3. Rerun a failure with the original target, selectors and filters. Skipping a previously failing Node case keeps delivery blocked. A filter that selects no cases, an empty file wrapper or a passing package script such as `npm test` cannot confirm a target. Run a file explicitly, for example `node --test shipping.test.cjs`. Workspace changes can invalidate passes even without `verify`.
 4. In a writable Agent session, select **让 Agent 复查** to recheck the original task. This retains the protected baseline and consumed repairs. It may call the model, execute tools and edit files. Restore archived or trashed sessions first. To run only project verification, use `forge-agent check`.
 
-Direct requests missing evidence or a failed rerun at most once per execution. Remaining gaps are visible. Unresolved test failures block delivery even when project checks pass. A new project without candidates does not prompt solely for their absence. This prompt is counted separately from Planned review follow-up and configured verification retries. Users still need to assess the requested behavior.
+Forge first looks for paired filenames in the same or corresponding directory tree. It can also find JS and TS tests through relative static imports when there is no pair. Sharing a directory or a name across packages yields a suggestion only. Search is bounded. A matched file cannot prove coverage of any particular branch. For shell edits without a reliable Git baseline, Forge compares available workspace digests. If attribution is uncertain, check the log against the changes and rerun the failed target.
+
+Direct requests missing evidence or a rerun at most once per execution. If a trusted project's `verify` already schedules a single-file `node --test` check for every pending target, Forge can avoid asking twice. Only current results with passing verification and protection, complete individual cases, no filters and no skips can fill a gap. The card identifies their source. These results cannot clear a failed Agent command.
+
+A new project without candidates does not prompt solely for their absence. This prompt is counted separately from Planned review follow-up and configured verification retries. Users still need to assess the requested behavior. See the [examples and comparison](evaluations/direct-targets-2026-12-28.md#english-summary).
 
 ### Protect tests, lockfiles or other project paths
 

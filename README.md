@@ -39,7 +39,7 @@ npm start
 
 支持 OpenAI Chat Completions、Responses 和 Anthropic Messages 兼容接口。选择远程服务时，对话和相关代码上下文可能发往该服务。
 
-**无需模型凭据即可体验示例。** 安装依赖后运行 `npm run test:direct`，可在本机重现 16 个交付场景。安装了 Chrome、Chromium 或 Edge 时，可运行 `npm run test:web`，在 `.forge-agent/web-audit/` 查看生成的截图。
+**无需模型凭据即可体验示例。** 安装依赖后运行 `npm run test:direct`，依次复现 16 个交付场景和 36 个[测试目标检查](docs/evaluations/direct-targets-2026-12-28.md)。两组场景有重叠。安装了 Chrome、Chromium 或 Edge 时，可运行 `npm run test:web`，在 `.forge-agent/web-audit/` 查看生成的截图。
 
 ### 从终端使用
 
@@ -60,13 +60,16 @@ forge-agent web
 
 | 页面提示 | 可以判断什么 | 接下来可以做什么 |
 | --- | --- | --- |
-| 仍有测试失败 | 修改后有失败命令尚未复测通过 | 查看输出，修复后重跑同一目标和筛选条件 |
+| 仍有测试失败、修改的测试未通过 | 修改代码或测试后有失败尚未解除 | 查看输出，按原目标和筛选条件复测 |
+| 原失败用例未确认通过 | 复测可能跳过了原来失败的用例 | 检查跳过条件，确认原用例实际通过 |
+| 部分改动待补测 | 例如运费和税金都改了，只验证了运费 | 按卡片列出的文件补测税金，或点「让 Agent 复查」 |
+| 测试失败，改动归属待确认 | 观察到失败，但工作区基线不足以判断来源 | 对照执行记录和改动，复测失败目标 |
 | 相关测试未确认、执行了 0 项测试或结果已过期 | 还缺当前改动的有效测试记录 | 核对候选文件，明确运行目标测试，或点「让 Agent 复查」 |
-| 相关测试通过 | 命令明确选择了至少一个候选文件，且识别到通过结果 | 检查用例覆盖了哪些边界，留意未确认候选 |
+| 相关测试通过、配置中的相关测试通过 | 每个有明确关联的改动都匹配到至少一个通过的测试文件 | 检查用例实际验证的边界，留意未确认候选 |
 | 配置检查通过 | 项目指定的命令已通过 | 查看命令内容，语法检查只能说明语法 |
 | 需求未验收 | Forge 尚无法确认全部业务要求 | 审阅补丁，按原需求验收 |
 
-候选文件由路径和命名规则推断。仅凭 `npm test` 成功无法知道它具体运行了哪个文件。没有发现相关测试的新项目仍可结束。手动复查会再次调用模型，可能修改文件并产生费用。详见[结果字段与限制](docs/task-results.md#中文)。
+Forge 按改动文件查找同名配对测试，也能识别部分 JS / TS 测试中的相对静态导入。仅在同一目录、跨包同名或只看到 `npm test` 成功都不足以确认目标。可信项目的 `verify` 若完整跑过当前版本的单个 Node 测试文件，可以补齐该目标，已有失败仍须由 Agent 复测。没有候选的新项目仍可结束。手动复查会再次调用模型，可能修改文件并产生费用。详见[结果字段与限制](docs/task-results.md#中文)。
 
 ## 配置验证与保护路径
 
@@ -95,7 +98,7 @@ forge-agent web
 
 ## 证据与开发
 
-- [交付回归](docs/evaluations/direct-delivery-2026-12-27.md)覆盖失败保留、误用无关测试、零测试与修改后失效。脚本模型用于检验软件行为，不能衡量模型解题率。
+- [交付回归](docs/evaluations/direct-delivery-2026-12-27.md)与[目标复测对照](docs/evaluations/direct-targets-2026-12-28.md)覆盖失败保留、跳过原用例、跨模块补测与修改后失效。预设回复只用于检验软件行为，不能衡量模型解题率。
 - [2026 年 12 月 24 日真实模型对照](docs/evaluations/direct-vs-bare-pi-2026-12-24.md)在 3 个仓库各重复 2 次。优化后的 Direct（`a3a66a6`）与关闭 Direct 扩展的 Forge 对照组（`063fe73`）各通过 **4/6**，各有 2 次结束但未解决。两组都使用 Forge 宿主。本次改动没有重跑付费模型。
 - 其他历史记录包括[三组基线](docs/evaluations/swebench-ablation-2026-12-23.md)、[相同题集复测](docs/evaluations/swebench-ablation-2026-12-24.md)、[逐题失败分析](docs/evaluations/failure-attribution-2026-12-24.md)和[早期五题对照](docs/evaluations/swebench-ablation-2026-11-12.md)。[真实模型工作流](.github/workflows/swebench-real.yml)需要服务凭据，[补判工作流](.github/workflows/swebench-regrade.yml)使用保留的补丁。
 

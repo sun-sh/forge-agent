@@ -7,7 +7,14 @@ import { isAbsolute, relative } from 'node:path';
  */
 export function directTestCommand(command: string, projectRoot?: string) {
   const raw = command.trim();
-  const opaque = { key: raw, multiple: false, selects: (_file: string) => false };
+  const opaque = {
+    key: raw,
+    multiple: false,
+    filtered: false,
+    singleNodeFile: undefined,
+    wholeNodeFile: undefined,
+    selects: (_file: string) => false,
+  };
   if (/[;&|<>#$\x60\r\n]/.test(raw)) return opaque;
   const invocation = raw.match(
     /^(node(?:\.exe)?\s+--test|(?:npx\s+)?(?:vitest(?:\s+run)?|jest|mocha)|(?:python3?(?:\.\d+)?\s+-m\s+)?(?:pytest|py\.test|unittest)|(?:python3?\s+)?(?:\.\/)?(?:tests\/runtests\.py|manage\.py\s+test)|go\s+test)(?=\s|$)/,
@@ -62,9 +69,24 @@ export function directTestCommand(command: string, projectRoot?: string) {
     kept.push(fileOperand ? target + (separator < 0 ? '' : unquoted.slice(separator)) : token);
   }
 
+  const [file] = targets;
+  const singleNodeFile =
+    runner.startsWith('node') &&
+    targets.size === 1 &&
+    file &&
+    !/[*?\[\]{}]/.test(file) &&
+    /\.[cm]?[jt]sx?$/.test(file)
+      ? file
+      : undefined;
   return {
     key: JSON.stringify(kept),
     multiple: targets.size > 1,
+    singleNodeFile,
+    // Presentation flags were removed above. Any other flag, filter,
+    // glob, compound command or second file makes the scope ambiguous.
+    wholeNodeFile: kept.length === 2 ? singleNodeFile : undefined,
+    filtered:
+      runner.startsWith('node') && /(?:^|\s)--test-(?:name|skip)-pattern(?:=|\s)/.test(args),
     selects(file: string) {
       if (targets.has(file)) return true;
       if ((django || unittest) && file.endsWith('.py')) {

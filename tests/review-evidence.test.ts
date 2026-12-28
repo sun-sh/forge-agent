@@ -50,6 +50,16 @@ describe('independent review historical command evidence', () => {
     expect(evidence.commands[0]).toMatchObject({ kind, outcome });
     expect(evidence.commands[0]?.output.text).toBe(result);
   });
+  it('honors native failure and truncation even when visible output reports a pass', () => {
+    const entries = [phase('implement'), ...[{ exit_code: 2 }, { truncated: true }, { exit_code: 1, truncated: true }].flatMap((structuredContent, i) => {
+      const id = String(i);
+      const reply = output(id, '1 passed');
+      return [command(id, 'pytest'), { ...reply, message: { ...reply.message, structuredContent } }];
+    })];
+    const evidence = reviewCommandEvidence(entries, 'task', tools);
+    expect(evidence.commands.map((record) => record.outcome)).toEqual(['failed', 'unknown', 'failed']);
+    expect(evidence.summary).toMatchObject({ failedReceipts: 2, sourceTruncatedReceipts: 2 });
+  });
   it('preserves upstream Pi truncation without following its full-output file or passing arbitrary details', () => {
     const reply = { ...output('large', 'Pi tail excerpt'), message: { ...output('large', 'Pi tail excerpt').message, details: { truncation: { truncated: true }, fullOutputPath: '/private/transcript.txt', arbitrary: 'PRIVATE_DETAILS' } } };
     const evidence = reviewCommandEvidence([phase('implement'), command('large'), reply], 'task', tools);

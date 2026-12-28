@@ -4,6 +4,12 @@
 
 每组结果只适用于报告记录的代码、模型、协议与预算。以下分别列出未发布改动、历史发布验证和真实模型对照。
 
+### 未发布 · 原失败用例与逐文件补测（2026-12-28）
+
+[36 个目标场景和固定源码样本](evaluations/direct-targets-2026-12-28.md)分别采用 `direct-targets-v1` 和 `direct-discovery-v1`。同一份场景脚本在首版 `8b01cea` 上符合 15/36，第二版符合 36/36。在独立断言失败的 21 个样例中，仍进入待验收的次数从 13 减至 0。最后一次执行触发补测追问的样例从 12 个增加至 20 个。报告保留了仍被阻断的正确改动。
+
+在首版仓库中，67 份有直接导入者的源码里，首选测试确实导入该源码的数量从 43 变为 67。该仓库参与过调试，不能推算陌生仓库表现或分支覆盖率。这些场景与 12 月 27 日的回归有重叠，不合并为独立样本。没有新增真实模型成绩。
+
 ### 未发布 · Web Direct 交付回归（2026-12-27）
 
 [16 个场景的逐项对照](evaluations/direct-delivery-2026-12-27.md)使用同一套 `direct-delivery-v2` 断言。开发版符合 16/16，基线 `bf09631` 符合 3/16。基线有 3 项仅缺新增的匹配字段，另有 10 项行为或提示差异。例子包括目标测试失败后运行无关的 `npm test`、测试通过后再改代码、区分修改前后的失败。
@@ -29,6 +35,8 @@
 按主题浏览全部[历史协议、结果和保留失败](README.md)。无模型 fixture/CI 证明工程链路，不代表模型编码质量。
 
 ## English overview
+
+The [December 28 target comparison](evaluations/direct-targets-2026-12-28.md#english-summary) records 15/36 sets of assertions met on `8b01cea` and 36/36 on the candidate. Cases with failed independent assertions reaching user review fell from 13 to 0, while cases triggering a final-attempt follow-up rose from 12 to 20. First-choice direct import matches rose from 43/67 to 67/67 in a pinned sample from this repository. These selected checks overlap the earlier suite and do not measure model quality or behavioral coverage.
 
 The [unreleased Web Direct comparison](evaluations/direct-delivery-2026-12-27.md) checks 16 scripted scenarios under `direct-delivery-v2`. The candidate met all 16 sets of assertions. Baseline `bf09631` met three, lacked only the new target metadata in three, and differed in behavior or guidance in ten. A local fixture supplied the model turns. The tools, repository and commands ran locally. The v0.3.2 release checks and [December 24 live-model comparison](evaluations/direct-vs-bare-pi-2026-12-24.md) remain separate historical results. Both live arms resolved 4/6 attempts. No new model score was collected.
 

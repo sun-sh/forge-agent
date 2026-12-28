@@ -39,7 +39,7 @@ The server opens your browser and listens on `http://127.0.0.1:4317/` by default
 
 Supported protocols include OpenAI Chat Completions, Responses and Anthropic Messages. A remote provider may receive your prompts and relevant code.
 
-**Try the examples without model credentials.** After installing dependencies, run `npm run test:direct` for 16 scripted delivery scenarios. With Chrome, Chromium or Edge installed, run `npm run test:web` to generate screenshots in `.forge-agent/web-audit/`.
+**Try the examples without model credentials.** After installing dependencies, run `npm run test:direct` for the 16 delivery scenarios followed by 36 [test target checks](docs/evaluations/direct-targets-2026-12-28.md#english-summary). The suites overlap. With Chrome, Chromium or Edge installed, run `npm run test:web` to generate screenshots in `.forge-agent/web-audit/`.
 
 ### Use the terminal
 
@@ -60,13 +60,16 @@ Run `forge-agent` alone for Pi's terminal UI. `check` runs configured project ve
 
 | What you see | What it means | What to do |
 | --- | --- | --- |
-| 仍有测试失败 | A post-edit failure remains unresolved | Inspect the output, fix the problem and rerun the same target with the same filters |
+| 仍有测试失败 or 修改的测试未通过 | A failure after editing code or tests remains unresolved | Inspect the output and rerun the same target with the same filters |
+| 原失败用例未确认通过 | The rerun may have skipped the original failing case | Check skip conditions and verify that the original case actually passed |
+| 部分改动待补测 | For example, shipping and tax changed but only shipping was tested | Run the listed tax tests or select **让 Agent 复查** |
+| 测试失败，改动归属待确认 | The host saw a failure but lacks a reliable baseline to attribute the change | Compare the execution log with the changes and rerun the failed target |
 | 相关测试未确认, 执行了 0 项测试 or 测试结果已过期 | Relevant test evidence is missing or stale | Check the suggested file, run the target explicitly or choose **让 Agent 复查** |
-| 相关测试通过 | A passing command explicitly selected at least one candidate file | Check which cases ran and which candidates remain unconfirmed |
+| 相关测试通过 or 配置中的相关测试通过 | Each change with an explicit test relationship has at least one matching passing test file | Check the cases that actually ran and any remaining candidates |
 | 配置检查通过 | The configured commands passed | Check the scope of each command. A syntax check establishes syntax only |
 | 需求未验收 | Full behavioral acceptance remains open | Review the diff against the original requirements |
 
-Candidate discovery uses file names and paths. A passing `npm test` alone cannot identify a specific target. A new project with no discovered tests can still finish. A manual recheck calls the model again and can edit files or incur charges. See [result fields and limits](docs/task-results.md#english).
+Forge looks for paired filenames per change and recognizes some relative static imports in JS and TS tests. A shared directory, a name in another package or a successful `npm test` alone cannot identify a target. A trusted project's complete, current, single-file Node check can supply a missing target. The Agent must still rerun an earlier failure. A new project with no candidates can finish. A manual recheck calls the model again and can edit files or incur charges. See [result fields and limits](docs/task-results.md#english).
 
 ## Configure verification and protected paths
 
@@ -95,7 +98,7 @@ Local data defaults to `~/.forge-agent`. Set `FORGE_AGENT_HOME` to override it. 
 
 ## Evidence and development
 
-- [Delivery regression tests](docs/evaluations/direct-delivery-2026-12-27.md) cover unresolved failures, unrelated passes, skipped tests and stale results. Scripted model responses test product behavior. They cannot measure a model's ability to fix bugs.
+- [Delivery regression tests](docs/evaluations/direct-delivery-2026-12-27.md) and [targeted reruns](docs/evaluations/direct-targets-2026-12-28.md#english-summary) cover unresolved failures, skipped cases, partial testing across modules and stale results. Scripted responses test product behavior. They cannot measure a model's ability to fix bugs.
 - In the [December 24, 2026 live comparison](docs/evaluations/direct-vs-bare-pi-2026-12-24.md), tuned Direct (`a3a66a6`) and Forge with Direct extensions disabled (`063fe73`) each resolved **4/6** attempts across three repositories with two repetitions. Each finished two unresolved attempts. Both arms used the Forge host. These changes have no new paid-model score.
 - See the [three-arm baseline](docs/evaluations/swebench-ablation-2026-12-23.md), [paired rerun](docs/evaluations/swebench-ablation-2026-12-24.md), [failure analysis](docs/evaluations/failure-attribution-2026-12-24.md) and [earlier five-task comparison](docs/evaluations/swebench-ablation-2026-11-12.md). The [live workflow](.github/workflows/swebench-real.yml) requires provider credentials. The [regrading workflow](.github/workflows/swebench-regrade.yml) uses retained patches.
 

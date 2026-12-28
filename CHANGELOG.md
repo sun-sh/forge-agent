@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Keep known failing Node cases open when a rerun skips them. Read TAP and spec summaries before interpreting test titles and logs, distinguish file wrappers from selected cases, and preserve native command errors and truncation in the Direct and review records.
+- Show test-only changes, unattributed failures and missing per-file targets in Web Direct. Look for paired filenames and bounded relative static imports in JS and TS tests. Include the runtime lexer in the package.
+- Allow a complete, fresh, unfiltered single-file Node result from trusted project verification to fill a missing target without requesting a duplicate model turn. Configured checks cannot clear a failed tool command. Add [target and discovery comparisons](docs/evaluations/direct-targets-2026-12-28.md) and desktop and mobile recheck coverage.
 - Keep Web Direct test failures open until the same command target and filters pass. An unrelated test, a package script or a successful syntax check can no longer dismiss a different failure. Distinguish baseline failures from failures after a Shell edit when the Git observation is complete.
 - Track passing test invocations against their own workspace versions, including projects without configured checks. Expose matched candidates, skipped tests and missing or stale results through `task.directEvidence` and `result.deliveryState`. Unresolved failures block delivery. Other gaps can finish with `needs_test_evidence` and remain unverified.
 - Show files, Git changes, test targets, configured checks and the execution record on the Web delivery card. Allow an explicit Agent recheck of missing test evidence after configured checks pass. Preserve outstanding failures on adjacent rechecks and require restoration of archived or trashed sessions before continuing.

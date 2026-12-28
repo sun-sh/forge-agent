@@ -95,7 +95,7 @@ describe('behavior calibration result projection', () => {
 });
 
 describe('execution results without unsupported resolution claims', () => {
-  it.each(['unmatched_after_edit', 'zero_tests_after_edit', 'missing_after_edit'] as const)(
+  it.each(['unmatched_after_edit', 'zero_tests_after_edit', 'missing_after_edit', 'partial_after_edit', 'failure_unattributed'] as const)(
     'keeps %s visible after a syntax check and task restoration', (status) => {
       const task = implemented();
       task.directEvidence = {

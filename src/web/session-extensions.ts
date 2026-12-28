@@ -2,20 +2,28 @@ import type { ExtensionFactory } from '@earendil-works/pi-coding-agent';
 import type { BudgetRuntime } from '../task/budget.js';
 import type { TaskController, TaskState } from '../task/controller.js';
 import { compareGit } from '../task/git.js';
+import { directTestCommand } from '../task/direct-test-command.js';
+import { classifyCommandReceipt } from '../task/review-evidence.js';
+import { isVerified } from '../verification/pi-extension.js';
 import {
   directEvidenceFollowupPrompt,
-  affectedTestReceipt,
+  directToolReceipt,
+  pendingDirectTests,
   collectDirectReceipts,
   summarizeDirectReceipts,
   shouldNudgeDirectEvidence,
 } from '../task/direct-evidence.js';
 import type { InspectReadGuard } from '../task/inspect-guard.js';
 import type { TaskProgress } from '../task/progress.js';
-import { classifyCommandReceipt } from '../task/review-evidence.js';
 import { buildAffectedTestCommand } from '../verification/auto-verify.js';
 import { diagnoseEditedFile } from '../verification/edit-diagnostics.js';
 import { captureWorkspace } from '../verification/evidence.js';
-import { discoverAffectedTests, isCodeFilePath } from '../verification/test-discovery.js';
+import {
+  discoverTestGroups,
+  isCodeFilePath,
+  isTestFilePath,
+  rankedTestFiles,
+} from '../verification/test-discovery.js';
 
 export interface DirectEvidenceTracker {
   taskId?: string;
@@ -23,6 +31,7 @@ export interface DirectEvidenceTracker {
   passes: Map<string, string | undefined>;
   anyShellRan: boolean;
   sawCodeEdit: boolean;
+  initialDigest?: string;
 }
 
 export function createDirectEvidenceTracker(): DirectEvidenceTracker {
@@ -34,6 +43,7 @@ export function resetDirectEvidenceTracker(tracker: DirectEvidenceTracker, taskI
   tracker.passes.clear();
   tracker.anyShellRan = false;
   tracker.sawCodeEdit = false;
+  tracker.initialDigest = undefined;
 }
 
 function builtinShellNames(tools: ReadonlyArray<{ name: string; sourceInfo: { source: string } }>) {
@@ -46,6 +56,25 @@ function builtinShellNames(tools: ReadonlyArray<{ name: string; sourceInfo: { so
       )
       .map((tool) => tool.name),
   );
+}
+
+/** Only borrow unfiltered, single-file Node checks with complete passing
+ * case rows, unchanged protection and an independently current workspace. */
+function verifiedNodeFiles(project: string, verification: TaskState['verification']) {
+  if (!isVerified(verification) || !verification?.report) return [];
+  const files: string[] = [];
+  for (const check of verification.report.results) {
+    const file = directTestCommand(check.command, project).wholeNodeFile;
+    if (!file || check.outputPath || check.output.length > 80_000) continue;
+    const receipt = classifyCommandReceipt(check.command, check.output, false, project);
+    if (
+      receipt.outcome === 'passed' &&
+      receipt.node?.cases?.passed.size &&
+      !receipt.node.someSkipped
+    )
+      files.push(file);
+  }
+  return files;
 }
 
 /** Both Pi's one-shot follow-up and final settlement use the same evidence rules. */
@@ -76,13 +105,18 @@ export async function collectWebDirectEvidence(
   );
   const stalePassIds = new Set<string>();
   const unconfirmedPassIds = new Set<string>();
+  const configured = verifiedNodeFiles(project, task.verification);
   let workspaceDigest: string | undefined;
-  if (receipts.editedCodeFiles.length) {
+  if (
+    receipts.editedCodeFiles.length ||
+    receipts.editedTestFiles.length ||
+    receipts.runs.some((run) => run.unattributed)
+  ) {
     const passes = receipts.runs.filter(
       (run) =>
         !run.historical && run.outcome === 'passed' && run.generation === receipts.generation,
     );
-    if (passes.some((run) => tracker?.passes.get(run.id)))
+    if (configured.length || passes.some((run) => tracker?.passes.get(run.id)))
       workspaceDigest = (await captureWorkspace(project).catch(() => undefined))?.digest;
     for (const run of passes) {
       const digest = tracker?.passes.get(run.id);
@@ -90,10 +124,14 @@ export async function collectWebDirectEvidence(
       else if (digest !== workspaceDigest) stalePassIds.add(run.id);
     }
   }
-  const affected = receipts.editedCodeFiles.length
-    ? await discoverAffectedTests(project, receipts.editedCodeFiles)
-    : [];
-  return summarizeDirectReceipts(receipts, affected, {
+  const { groups, incomplete } = await discoverTestGroups(project, receipts.editedCodeFiles);
+  return summarizeDirectReceipts(receipts, rankedTestFiles(groups, 12), {
+    groups,
+    discoveryIncomplete: incomplete,
+    configuredTests:
+      workspaceDigest && workspaceDigest === task.verification?.evidence?.workspace.digest
+        ? configured
+        : [],
     stalePassIds,
     unconfirmedPassIds,
     workspaceDigest,
@@ -119,6 +157,7 @@ export interface DirectEvidenceExtensionDeps {
   getTask: () => TaskController['state'];
   getBranch: () => Parameters<typeof collectDirectReceipts>[0];
   getTracker: () => DirectEvidenceTracker;
+  getChecks: () => readonly { command: string }[];
 }
 
 /**
@@ -144,6 +183,35 @@ export function createDirectEvidenceExtension(deps: DirectEvidenceExtensionDeps)
       }
     });
 
+    // Without a complete Git baseline, compare the directory before any shell
+    // command with its state at failure time. Never infer an edited path.
+    pi.on('tool_call', async (event) => {
+      if (
+        !deps.isRunning() ||
+        !deps.isAgentMode() ||
+        !deps.isTrusted() ||
+        deps.isControllerActive() ||
+        !deps.isDirectWorkflow()
+      )
+        return;
+      const tracker = deps.getTracker();
+      const task = deps.getTask();
+      if (
+        tracker.anyShellRan ||
+        tracker.sawCodeEdit ||
+        tracker.initialDigest ||
+        (task?.baseline?.available && !task.baseline.truncated) ||
+        ['answer', 'explore', 'verify'].includes(task?.kind ?? '')
+      )
+        return;
+      if (
+        event.toolName !== 'run_affected_tests' &&
+        !builtinShellNames(pi.getAllTools()).has(event.toolName)
+      )
+        return;
+      tracker.initialDigest = (await captureWorkspace(deps.project).catch(() => undefined))?.digest;
+    });
+
     pi.on('tool_result', async (event) => {
       if (!deps.isRunning() || !deps.isAgentMode() || !deps.isTrusted()) return;
 
@@ -155,7 +223,8 @@ export function createDirectEvidenceExtension(deps: DirectEvidenceExtensionDeps)
         const input = event.input as Record<string, unknown> | undefined;
         const targetPath = typeof input?.['path'] === 'string' ? input['path'] : undefined;
         if (!targetPath) return;
-        if (isDirectActive && isCodeFilePath(targetPath)) tracker.sawCodeEdit = true;
+        if (isDirectActive && (isCodeFilePath(targetPath) || isTestFilePath(targetPath)))
+          tracker.sawCodeEdit = true;
         const diag = await diagnoseEditedFile(deps.project, targetPath);
         if (diag.ok || !diag.message) return;
         return {
@@ -176,12 +245,16 @@ export function createDirectEvidenceExtension(deps: DirectEvidenceExtensionDeps)
       tracker.anyShellRan = true;
       const text = extractResultText(event.content);
       const command = (event.input as { command?: unknown } | undefined)?.command;
-      const receipt = affectedTool
-        ? affectedTestReceipt(text, Boolean(event.isError), event.details)
-        : typeof command === 'string'
-          ? classifyCommandReceipt(command, text, Boolean(event.isError))
-          : undefined;
-      if (!receipt || ('kind' in receipt && receipt.kind !== 'test')) return;
+      const receipt = directToolReceipt(
+        affectedTool,
+        command,
+        text,
+        Boolean(event.isError),
+        event.details,
+        event.structuredContent,
+        deps.project,
+      );
+      if (!receipt) return;
       if (receipt.outcome === 'passed') {
         const stamp = await captureWorkspace(deps.project).catch(() => undefined);
         tracker.passes.set(event.toolCallId, stamp?.digest);
@@ -191,12 +264,26 @@ export function createDirectEvidenceExtension(deps: DirectEvidenceExtensionDeps)
       // so that subsequent edits and rechecks cannot change its meaning.
       if (receipt.outcome !== 'failed' || tracker.sawCodeEdit) return;
       const baseline = deps.getTask()?.baseline;
-      if (!baseline?.available || baseline.truncated) return;
-      const delta = await compareGit(deps.project, baseline).catch(() => undefined);
-      if (!delta?.available || delta.truncated || delta.headChanged) return;
-      const changed = delta.files.find((file) => file.observed && isCodeFilePath(file.path));
-      if (changed) tracker.sawCodeEdit = true;
       const details = event.details && typeof event.details === 'object' ? event.details : {};
+      const delta =
+        baseline?.available && !baseline.truncated
+          ? await compareGit(deps.project, baseline).catch(() => undefined)
+          : undefined;
+      if (!delta?.available || delta.truncated || delta.headChanged) {
+        const unchanged =
+          tracker.initialDigest &&
+          tracker.initialDigest ===
+            (await captureWorkspace(deps.project).catch(() => undefined))?.digest;
+        return {
+          details: unchanged
+            ? { ...details, forgeDirectChange: null }
+            : { ...details, forgeDirectUnattributed: true },
+        };
+      }
+      const changed = delta.files.find(
+        (file) => file.observed && (isCodeFilePath(file.path) || isTestFilePath(file.path)),
+      );
+      if (changed) tracker.sawCodeEdit = true;
       return { details: { ...details, forgeDirectChange: changed?.path ?? null } };
     });
 
@@ -226,8 +313,23 @@ export function createDirectEvidenceExtension(deps: DirectEvidenceExtensionDeps)
         deps.getTracker(),
       );
       if (!shouldNudgeDirectEvidence(evidence)) return;
+      // The existing trusted verification hook runs next. Avoid requesting
+      // the same whole-file check twice. The plan alone never counts as a pass.
+      if (
+        (evidence.status === 'missing_after_edit' || evidence.status === 'partial_after_edit') &&
+        !evidence.staleAfterPass &&
+        !evidence.unconfirmedAfterPass &&
+        evidence.testTargets?.some((target) => target.relation !== 'suggested')
+      ) {
+        const planned = new Set(
+          deps
+            .getChecks()
+            .map(({ command }) => directTestCommand(command, deps.project).wholeNodeFile),
+        );
+        if (pendingDirectTests(evidence).every((test) => planned.has(test))) return;
+      }
       deps.markNudged();
-      const plan = buildAffectedTestCommand(deps.project, evidence.affectedTests);
+      const plan = buildAffectedTestCommand(deps.project, pendingDirectTests(evidence));
       return {
         continue: true,
         entries: [

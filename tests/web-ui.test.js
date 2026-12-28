@@ -237,9 +237,14 @@ describe('safe agent output', () => {
     };
     const states = [
       ['passed_after_edit', { matchedTests: ['price.test.cjs'] }, '相关测试通过', 'passed'],
+      ['passed_after_edit', { configuredTests: ['price.test.cjs'], matchedTests: [] }, '配置中的相关测试通过', 'passed'],
       ['passed_after_edit', {}, '测试命令通过', 'neutral'],
       ['unmatched_after_edit', { passedTestsAfterEdit: 1 }, '相关测试未确认', 'warning'],
-      ['missing_after_edit', {}, '修改后未运行测试', 'warning'],
+      ['missing_after_edit', {}, '缺少 Agent 测试记录', 'warning'],
+      ['partial_after_edit', { matchedTests: ['tax.test.cjs'], testTargets: [{ source:'price.cjs', test: 'price.test.cjs', relation:'paired' }] }, '部分改动待补测', 'warning'],
+      ['failure_unattributed', { lastFailedCommand: 'node --test price.test.cjs' }, '测试失败，改动归属待确认', 'warning'],
+      ['failed_after_edit', { lastFailedCommand: 'node --test price.test.cjs', failedCasesUnconfirmed: true }, '原失败用例未确认通过', 'failed'],
+      ['failed_after_edit', { lastFailedCommand: 'node --test price.test.cjs', editedTestFiles: ['price.test.cjs'] }, '修改的测试未通过', 'failed'],
       ['missing_after_edit', { testRunsAfterEdit: 1 }, '测试结果无法识别', 'warning'],
       ['zero_tests_after_edit', {}, '执行了 0 项测试', 'warning'],
       ['missing_after_edit', { staleAfterPass: true }, '测试结果已过期', 'warning'],

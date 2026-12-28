@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as pause } from 'node:timers/promises';
 import assert from 'node:assert/strict';
@@ -87,10 +87,11 @@ export async function withDirectFixture(run) {
       }),
     );
 
-    async function setup(name, files, verify) {
+    async function setup(name, files, verify, gitProject) {
       const project = join(temp, name);
       await mkdir(project);
       for (const [file, content] of Object.entries(files)) {
+        await mkdir(dirname(join(project, file)), { recursive: true });
         await writeFile(join(project, file), content);
       }
       if (verify) {
@@ -99,6 +100,7 @@ export async function withDirectFixture(run) {
           JSON.stringify({ verify, verifyRetries: 0 }),
         );
       }
+      if (!gitProject) return project;
       const git = (...args) =>
         execFileSync('git', args, { cwd: project, windowsHide: true, stdio: 'pipe' });
       git('init', '-q');
@@ -125,8 +127,16 @@ export async function withDirectFixture(run) {
       return response;
     };
 
-    async function execute({ name, files, verify, steps, message, reply = 'Fixture response.' }) {
-      const project = await setup(name, files, verify);
+    async function execute({
+      name,
+      files,
+      verify,
+      steps,
+      message,
+      gitProject = true,
+      reply = 'Fixture response.',
+    }) {
+      const project = await setup(name, files, verify, gitProject);
       if (!server) server = await startWebConsole({ cwd: project, port: 0 });
       await api('projects/trust', { path: project, trusted: true });
       const session = await api('session', { project, model: 'fixture/model', mode: 'agent' });

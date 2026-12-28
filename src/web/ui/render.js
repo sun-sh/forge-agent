@@ -112,15 +112,24 @@ export function directTestView(task) {
   const status = evidence?.status ?? task.result?.directTestEvidence;
   if (!status || status === 'no_code_edits') return null;
   const candidates = evidence?.affectedTests ?? [];
-  const matches = evidence?.matchedTests ?? [];
-  const first = candidates[0];
+  const configured = evidence?.configuredTests ?? [];
+  const matches = [...new Set([...(evidence?.matchedTests ?? []), ...configured])];
+  const targets = evidence?.testTargets ?? [];
+  const missing = targets.filter((target) => target.relation !== 'suggested' && !matches.includes(target.test));
+  const first = missing[0]?.test ?? candidates[0];
+  const limit = evidence?.discoveryIncomplete ? ' 搜索或显示范围有限。' : '';
   const next = first ? '请重跑 ' + first + '。' : '请针对本次改动补测。';
+  if (status === 'failure_unattributed') {
+    const failed = evidence?.lastFailedCommand;
+    return { label: '测试失败，改动归属待确认', tone: 'warning', detail: '无法确认工作区改动。请核对失败记录' + (failed && failed !== '<redacted command>' ? '并重跑 ' + failed : '。') };
+  }
   if (status === 'failed_after_edit') {
     const command = evidence?.lastFailedCommand;
     const detail = command && command !== '<redacted command>'
       ? '修复后重跑 ' + command
       : '请查看执行记录，修复后重跑失败的测试。';
-    return { label: '仍有测试失败', tone: 'failed', detail };
+    if (evidence?.failedCasesUnconfirmed) return { label: '原失败用例未确认通过', tone: 'failed', detail: '请检查跳过条件、筛选范围和用例明细。' + detail };
+    return { label: evidence?.editedTestFiles?.length && !evidence.editedCodeFiles?.length ? '修改的测试未通过' : '仍有测试失败', tone: 'failed', detail };
   }
   const freshness = task.verification?.evidence?.freshness;
   if (evidence?.unconfirmedAfterPass) return { label: '测试结果待确认', tone: 'warning', detail: '无法确认测试时的工作区版本。' + next };
@@ -132,9 +141,19 @@ export function directTestView(task) {
     const extra = matches.length > 1 ? ' 等 ' + matches.length + ' 个文件' : '';
     const partial = candidates.length > matches.length ? '，另有 ' + (candidates.length - matches.length) + ' 个候选未确认' : '';
     if (!evidence?.workspaceDigest && !freshness) return { label: '执行时相关测试通过', tone: 'neutral', detail: matches[0] + extra + partial + '。当前版本未确认。' };
-    return { label: '相关测试通过', tone: 'passed', detail: matches[0] + extra + partial };
+    const byConfig = configured.filter((file) => !evidence?.matchedTests?.includes(file));
+    if (byConfig.length && !evidence?.matchedTests?.length) return { label: '配置中的相关测试通过', tone: 'passed', detail: byConfig.join('、') + partial + limit };
+    return { label: '相关测试通过', tone: 'passed', detail: matches[0] + extra + partial + (byConfig.length ? '，其中配置检查运行了 ' + byConfig.join('、') : '') + limit };
+  }
+  if (status === 'partial_after_edit') {
+    const passed = matches.length ? '已通过 ' + matches.join('、') + '。' : '';
+    const pending = missing.map(({ source, test }) => source === test ? test : source + ' → ' + test);
+    return { label: '部分改动待补测', tone: 'warning', detail: passed + (pending.length ? '待补测 ' + pending.join('、') + '。' : next) + limit };
   }
   if (status === 'unmatched_after_edit') {
+    if (targets.length && targets.every((target) => target.relation === 'suggested')) {
+      return { label: '相关测试未确认', tone: 'warning', detail: '仅按目录或名称推测，无法确认覆盖 ' + targets[0].source + '。请核对用例内容。' + limit };
+    }
     return { label: '相关测试未确认', tone: 'warning', detail: '已有命令通过，未匹配到相关测试。' + next };
   }
   if (status === 'zero_tests_after_edit') {
@@ -142,8 +161,8 @@ export function directTestView(task) {
   }
   if (status === 'missing_after_edit' || status === 'untested_no_affected') {
     if (evidence?.testRunsAfterEdit) return { label: '测试结果无法识别', tone: 'warning', detail: '请核对测试输出。' + next };
-    if (status === 'untested_no_affected') return { label: '未发现相关测试', tone: 'neutral', detail: '可补充用例或手动验证改动。' };
-    return { label: '修改后未运行测试', tone: 'warning', detail: next };
+    if (status === 'untested_no_affected') return { label: '未发现相关测试', tone: 'neutral', detail: '可补充用例或手动验证改动。' + limit };
+    return { label: '缺少 Agent 测试记录', tone: 'warning', detail: next + limit };
   }
   return null;
 }
