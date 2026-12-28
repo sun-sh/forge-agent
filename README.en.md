@@ -111,7 +111,7 @@ npm run test:web
 npm run pack:check
 ```
 
-`npm run test:web` writes a summary to `.forge-agent/web-audit/result.json`. It sets `passed: true` and `stage: "complete"` only after the build, workspace and delivery card checks all pass.
+`npm run test:web` checks that the browser can render Chinese text. If screenshots show boxes, install a Chinese font on the browser host (for example, `fonts-noto-cjk` on Ubuntu). The summary in `.forge-agent/web-audit/result.json` sets `passed: true` and `stage: "complete"` only after the build, workspace and delivery card checks all pass.
 
 `npm run pack:check` creates a tarball and SHA-256 file. Packaged docs and screenshots work offline. Source links point to the checked-out Git commit. See [operations](docs/operations.md#english) for clean installation checks and release requirements.
 

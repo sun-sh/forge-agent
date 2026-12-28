@@ -59,6 +59,8 @@ node dist/pi-cli.js service stop
 
 ## 浏览器检查报告
 
+页面文字能被读取时，截图里的汉字仍可能显示成方框。工作区检查在第一张截图前，用页面字体分别绘制“运费测试”四个字。若出现空白、缺字标记或重复图形，检查会失败。这个抽样只验证常用字的显示。Web 和发布工作流会在 Ubuntu 上安装 `fonts-noto-cjk`。本机遇到同样的问题时，请在运行浏览器的系统上安装中文字体，再运行 `npm run test:web`。
+
 `npm run test:web` 依次构建项目、检查 Web 工作区、检查 Direct 交付卡。在 `.forge-agent/web-audit/result.json` 中，只有本次三个阶段都成功才会写入 `passed: true` 和 `stage: "complete"`。失败或中断时，`stage` 标出停留的阶段（`build`、`workspace` 或 `delivery`）。`workspace.json` 和 `delivery.json` 只记录各自的检查。排查问题时请结合命令退出码与本次运行日志。
 
 ## 升级与发布
@@ -97,6 +99,8 @@ CI runs regular checks, Direct scenarios and package checks on Windows and Ubunt
 Service status reads retry only transient OS sharing errors with bounded backoff (six attempts). Malformed records remain explicit failures and never authorize a PID-based kill. Service metadata uses atomic replacement; Windows verification cancellation launches process-tree termination asynchronously so the host can continue publishing state.
 
 Integration test deadlines are separate from runtime limits: the dynamic MCP lifecycle case has a 60-second total budget; workspace-evidence end-to-end lifecycles allow 120 seconds for multiple bounded parent/check operations and Git/worktree setup. Their 45-second parent-run and 20-second verification waits remain unchanged. Working-mode tests keep 15 seconds for ordinary settlement and allow 30 seconds specifically for resumed implementation → verification → independent review → sealing, under a 60-second lifecycle budget; timeout diagnostics include the phase and active tools. This does not increase production task, model, transport or command limits.
+
+The browser can expose the correct page text while drawing empty boxes. Before the first screenshot, the workspace check draws the four characters in “运费测试” individually with the page font. It rejects blank, missing or repeated glyphs. This samples common characters only. The Web and release workflows install `fonts-noto-cjk` on Ubuntu. If this check fails locally, install a Chinese font on the browser host and rerun `npm run test:web`.
 
 `npm run test:web` builds the project and checks the workspace and the Direct delivery card in sequence. Only a successful run of all three stages sets `passed: true` and `stage: "complete"` in `.forge-agent/web-audit/result.json`. A failure or interruption leaves the current stage (`build`, `workspace` or `delivery`) in the report. The separate `workspace.json` and `delivery.json` cover their own checks. Use the command exit code and the current run's logs when troubleshooting.
 

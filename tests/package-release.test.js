@@ -59,6 +59,17 @@ describe('documentation in the release tarball', () => {
 });
 
 describe('Web suite report', () => {
+  it.each(['web-ui-smoke', 'release'])('sets up Chinese fonts before the %s browser check', async (name) => {
+    const workflow = YAML.parse(await readFile('.github/workflows/' + name + '.yml', 'utf8'));
+    const { steps } = workflow.jobs[name === 'release' ? 'package' : 'browser-smoke'];
+    const install = steps.findIndex((step) => step.run?.includes('fonts-noto-cjk'));
+    const browser = steps.findIndex((step) => step.run?.includes('npm run test:web'));
+    expect(install).toBeGreaterThanOrEqual(0);
+    expect(install).toBeLessThan(browser);
+    expect(steps[install].if).toBe(steps[browser].if);
+    expect(steps[install]['continue-on-error']).toBeUndefined();
+  });
+
   it.each([
     ['build', 'build', 'build failed'],
     ['workspace', 'workspace', 'workspace failed'],

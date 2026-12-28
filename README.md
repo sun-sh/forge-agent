@@ -111,7 +111,7 @@ npm run test:web
 npm run pack:check
 ```
 
-`npm run test:web` 的汇总报告在 `.forge-agent/web-audit/result.json`。构建、工作区和交付卡检查均通过后，报告才会写入 `passed: true` 和 `stage: "complete"`。
+`npm run test:web` 会检查浏览器能否显示中文。若截图中的汉字变成方框，请在运行浏览器的系统上安装中文字体（Ubuntu 可用 `fonts-noto-cjk`）。构建、工作区和交付卡检查均通过后，汇总报告 `.forge-agent/web-audit/result.json` 才会写入 `passed: true` 和 `stage: "complete"`。
 
 `npm run pack:check` 会生成带 SHA-256 校验文件的安装包。包内文档和截图可离线查看，源码链接指向打包时检出的 Git 提交。全新安装检查和发布条件见[运行手册](docs/operations.md#升级与发布)。
 
