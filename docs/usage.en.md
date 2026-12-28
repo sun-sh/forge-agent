@@ -4,6 +4,16 @@
 
 See [Quick start](../README.en.md#start-locally) for installation and setup, and [Configure verification](../README.en.md#configure-verification-and-protected-paths) for project checks. This guide covers interface behavior, commands, integrations, and local data.
 
+## First use and the delivery preview
+
+When no model is available, a new chat shows **查看交付示例** (preview) and **添加模型服务** (add a model provider) above the composer. You can open the [read-only preview](assets/delivery-example.png) even with a project selected. The page includes the recorded data. Viewing it never calls a model, runs a command, accesses project files or changes trust.
+
+Expand **失败输出摘录** to see the failed assertion `8 !== 0` for a ¥99 order. Changing `>` to `>=` makes all three cases pass on rerun. The syntax check passes too. The status still says **需求未验收** because the shipping function tests leave the final checkout total for you to verify. Press Esc or click **返回新对话** to return.
+
+Click **添加模型服务** to open the new provider form. Click **取消** to see existing providers. If you try to send a task before configuring a model, the form opens and the composer keeps your draft and attachments. No project or session is created. After saving, close settings, review the selected model and draft, and send it yourself.
+
+The preview was recorded in a temporary project with scripted model replies. During `npm run test:web`, Pi runs the tools again in a temporary project. The browser check compares the preview's commands, output excerpts, diff and delivery status with the actual results.
+
 ## Working modes and workflows
 
 The working mode controls which tools may run:
@@ -47,6 +57,19 @@ The reviewer starts from one full requirement ledger and the actual patch, readi
 When there are no concrete issues and the exact, unique acceptance ledger contains only met and unconfirmed items, the host may ask the parent Pi session to collect focused evidence once, then rerun configured verification and start a fresh reviewer. This consumes one shared `verifyRetries` allowance; cancellation, recovery and continuation preserve consumption, and `verifyRetries: 0` disables automatic follow-up. The parent retains its existing tool permissions, protected baseline and user scope. A remaining evidence gap becomes `needs_attention` with the unconfirmed IDs; it is never automatically marked met.
 
 The reviewer receives actual staged, unstaged and untracked text patches, marked when they include pre-existing user work. Limits are 2,000 lines per file and 60,000 patch characters in total. Oversized, binary, sensitive, truncated or HEAD-changing evidence requires manual inspection. Use a Git repository root for complete review evidence. Patches remain in the reviewer's local Pi transcript instead of being copied into every task-counter snapshot.
+
+### Review a change on the delivery card
+
+1. Click a file name to open the file or **查看变更** to review the Git diff. Existing work is marked separately. Changes observed during a task can also come from another program.
+2. Look for a test file or rerun command, including after changes to tests alone. For example, after edits to shipping and tax, testing only shipping leaves the tax file listed under **部分改动待补测**. One matching test file per explicitly linked change is enough. Other candidates remain visible for inspection. Open **执行记录** for commands, output, project checks and task phases.
+3. Rerun a failure with the original target, selectors and filters. Skipping a previously failing Node case keeps delivery blocked. A filter that selects no cases, an empty file wrapper or a passing package script such as `npm test` cannot confirm a target. Run a file explicitly, for example `node --test shipping.test.cjs`. Workspace changes can invalidate passes even without `verify`.
+4. In a writable Agent session, select **让 Agent 复查** to recheck the original task. This retains the protected baseline and consumed repairs. It may call the model, execute tools and edit files. Restore archived or trashed sessions first. To run only project verification, use `forge-agent check`.
+
+Forge first looks for paired filenames in the same or corresponding directory tree. It can also find JS and TS tests through relative static imports when there is no pair. Sharing a directory or a name across packages yields a suggestion only. Search is bounded. A matched file cannot prove coverage of any particular branch. For shell edits without a reliable Git baseline, Forge compares available workspace digests. If attribution is uncertain, check the log against the changes and rerun the failed target.
+
+Direct requests missing evidence or a rerun at most once per execution. If a trusted project's `verify` already schedules a single-file `node --test` check for every pending target, Forge can avoid asking twice. Only current results with passing verification and protection, complete individual cases, no filters and no skips can fill a gap. The card identifies their source. These results cannot clear a failed Agent command.
+
+A new project without candidates does not prompt solely for their absence. This prompt is counted separately from Planned review follow-up and configured verification retries. Users still need to assess the requested behavior. See the [examples and comparison](evaluations/direct-targets-2026-12-28.md#english-summary).
 
 ### Protect tests, lockfiles or other project paths
 

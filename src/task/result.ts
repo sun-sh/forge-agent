@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { TaskState } from './controller.js';
+import { directEvidenceStatusSchema, needsDirectTestEvidence } from './direct-evidence.js';
 import { acceptanceSatisfied } from './plan.js';
 import { isVerified, isVerificationUnconfigured } from '../verification/pi-extension.js';
 import {
@@ -73,6 +74,7 @@ export const taskResultSchema = z
       'blocked',
       'ready_for_user_acceptance',
       'unconfigured_unverified',
+      'needs_test_evidence',
       'not_applicable',
     ]),
     resolutionClaimed: z.literal(false),
@@ -88,16 +90,7 @@ export const taskResultSchema = z
     ]),
     behaviorChecks: z.enum(['not_run', 'running', 'passed', 'failed', 'unconfirmed']).optional(),
     behaviorCalibration: behaviorCalibrationSchema.optional(),
-    directTestEvidence: z
-      .enum([
-        'no_code_edits',
-        'passed_after_edit',
-        'failed_after_edit',
-        'zero_tests_after_edit',
-        'missing_after_edit',
-        'untested_no_affected',
-      ])
-      .optional(),
+    directTestEvidence: directEvidenceStatusSchema.optional(),
     reviewStop: reviewStopSchema.optional(),
   })
   .strict();
@@ -201,9 +194,13 @@ export function taskResult(task: TaskState) {
       ? ('blocked' as const)
       : readOnly
         ? ('not_applicable' as const)
-        : checks === 'not_configured'
-          ? ('unconfigured_unverified' as const)
-          : ('ready_for_user_acceptance' as const);
+        : task.workflow === 'direct' &&
+            task.directEvidence &&
+            needsDirectTestEvidence(task.directEvidence)
+          ? ('needs_test_evidence' as const)
+          : checks === 'not_configured'
+            ? ('unconfigured_unverified' as const)
+            : ('ready_for_user_acceptance' as const);
   return taskResultSchema.parse({
     version: 1,
     status: running

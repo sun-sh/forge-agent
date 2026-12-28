@@ -2,8 +2,9 @@
 import { respondBehaviorFixture, fixturePhase, seedBehaviorFixture, implementBehaviorFixture } from './test-behavior-protocol.mjs';
 // Real Chromium smoke check with an isolated profile, Pi home and local mock model.
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { launchTestBrowser } from './test-browser.mjs';
+import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, realpath, writeFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -13,9 +14,6 @@ import { startWebConsole } from '../dist/web/server.js';
 import { startOAuthFixture } from '../tests/fixtures/oauth-mcp-server.mjs';
 import handoff from '../tests/fixtures/task-handoff.json' with { type: 'json' };
 
-const candidates = [process.env.FORGE_AGENT_TEST_BROWSER, process.env.PFORGE_TEST_BROWSER, 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/chromium', '/usr/bin/google-chrome'];
-const executable = candidates.find((candidate) => candidate && existsSync(candidate));
-if (!executable) throw new Error('Set FORGE_AGENT_TEST_BROWSER to a Chromium browser executable.');
 const temporary = await mkdtemp(join(tmpdir(), 'pforge-web-smoke-'));
 const project = join(temporary, 'project'), home = join(temporary, 'home');
 const output = resolve('.forge-agent/web-audit');
@@ -97,7 +95,7 @@ saved.appendMessage({ role: 'user', content: '历史会话验收', timestamp: Da
 saved.appendMessage({ role: 'assistant', content: [{ type: 'text', text: '## 历史已恢复\n\n这是独立测试会话。' }], api: 'openai-completions', provider: 'mock', model: 'mock', stopReason: 'stop', timestamp: Date.now(), usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } });
 saved.appendSessionInfo('历史会话验收');
 
-let server, child, socket, captureFailure;
+let server, browser, captureFailure;
 const oauthFixture = await startOAuthFixture();
 const failures = [];
 const screenshots = [];
@@ -106,101 +104,11 @@ try {
   const origin = new URL(server.url).origin;
   const trusted = await fetch(origin + '/api/projects/trust', { method: 'POST', headers: { 'content-type': 'application/json', 'x-pforge-token': server.token }, body: JSON.stringify({ path: project, trusted: false }) });
   assert.equal(trusted.status, 200);
-  const browserProfile = join(temporary, 'browser');
-  await mkdir(browserProfile, { recursive: true });
-  child = spawn(
-    executable,
-    [
-      '--headless=new',
-      ...(process.platform === 'linux' && process.env.CI
-        ? ['--no-sandbox', '--disable-dev-shm-usage', '--disable-software-rasterizer']
-        : []),
-      '--disable-gpu',
-      '--disable-background-networking',
-      '--disable-component-update',
-      '--disable-sync',
-      '--disable-extensions',
-      '--no-first-run',
-      '--no-default-browser-check',
-      '--remote-debugging-port=0',
-      '--user-data-dir=' + browserProfile,
-      'about:blank',
-    ],
-    { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] },
-  );
-  const startupTimeoutMs = process.platform === 'linux' && process.env.CI ? 30000 : 15000;
-  const endpoint = await new Promise((ready, reject) => {
-    let buffer = '';
-    let settled = false;
-    const finish = (fn, value) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      clearInterval(portPoller);
-      fn(value);
-    };
-    const activePortPath = join(browserProfile, 'DevToolsActivePort');
-    const portPoller = setInterval(() => {
-      try {
-        if (!existsSync(activePortPath)) return;
-        const lines = readFileSync(activePortPath, 'utf8').trim().split(/\r?\n/);
-        if (lines.length >= 2 && /^\d+$/.test(lines[0])) {
-          finish(ready, `ws://127.0.0.1:${lines[0]}${lines[1]}`);
-        }
-      } catch {
-        // File may still be written.
-      }
-    }, 200);
-    const timer = setTimeout(
-      () =>
-        finish(
-          reject,
-          new Error(
-            'Headless browser startup timed out' +
-              (buffer ? '\n' + buffer.slice(-800) : ''),
-          ),
-        ),
-      startupTimeoutMs,
-    );
-    child.once('error', (error) => finish(reject, error));
-    child.stderr.on('data', (chunk) => {
-      buffer += chunk;
-      const match = buffer.match(/DevTools listening on (ws:\/\/[^\s]+)/);
-      if (match) finish(ready, match[1]);
-    });
-    child.once('exit', (code, signal) =>
-      finish(
-        reject,
-        new Error(
-          'Browser exited: ' +
-            code +
-            (signal ? ' (' + signal + ')' : '') +
-            (buffer ? '\n' + buffer.slice(-800) : ''),
-        ),
-      ),
-    );
-  });
-  const targets = await (await fetch('http://' + new URL(endpoint).host + '/json/list')).json();
-  socket = new WebSocket(targets.find((target) => target.type === 'page').webSocketDebuggerUrl);
-  await new Promise((ready, reject) => { socket.addEventListener('open', ready, { once: true }); socket.addEventListener('error', reject, { once: true }); });
-  let sequence = 0; const pending = new Map();
-  socket.addEventListener('message', ({ data }) => {
-    const message = JSON.parse(data);
-    if (message.method === 'Runtime.exceptionThrown') failures.push(message.params.exceptionDetails.exception?.description || message.params.exceptionDetails.text);
-    if (!message.id) return;
-    const handler = pending.get(message.id); if (!handler) return;
-    pending.delete(message.id); clearTimeout(handler.timer);
-    if (message.error) handler.reject(new Error(JSON.stringify(message.error))); else handler.resolve(message.result);
-  });
-  const cdp = (method, params = {}) => new Promise((resolveCall, reject) => {
-    const id = ++sequence;
-    const timer = setTimeout(() => { pending.delete(id); reject(new Error(method + ' timed out')); }, 15000);
-    pending.set(id, { resolve: resolveCall, reject, timer }); socket.send(JSON.stringify({ id, method, params }));
-  });
-  const evaluate = async (expression) => { const result = await cdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }); if (result.exceptionDetails) throw new Error(JSON.stringify(result.exceptionDetails)); return result.result.value; };
-  const waitFor = async (expression, timeoutMs = 20000) => { const deadline = Date.now() + timeoutMs; while (Date.now() < deadline) { if (await evaluate(expression)) return; await new Promise((resolveDelay) => setTimeout(resolveDelay, 100)); } throw new Error('Page condition timed out: ' + expression + (expression.includes('mcp-feedback') ? ' · feedback=' + await evaluate("document.getElementById('mcp-feedback')?.textContent || ''") : '')); };
+  browser = await launchTestBrowser(temporary, failures);
+  const { cdp, waitFor, evaluate } = browser;
   const waitHistoryIdle = () => waitFor("!document.getElementById('history-filter').disabled && document.getElementById('session-menu').classList.contains('hidden')");
   const click = (selector) => evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
+  const commandKey = async (key, keyCode) => { await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key, windowsVirtualKeyCode: keyCode }); await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key, windowsVirtualKeyCode: keyCode }); };
   const pointerClick = async (selector) => {
     const point = await evaluate(`(() => { const node = document.querySelector(${JSON.stringify(selector)}); node.scrollIntoView({block:'nearest'}); const rect = node.getBoundingClientRect(); return {x:rect.left+rect.width/2,y:rect.top+rect.height/2}; })()`);
     await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', clickCount: 1, ...point });
@@ -261,6 +169,84 @@ try {
   await screenshot('start');
   assert.equal(await evaluate("document.getElementById('project-selector-label').textContent"), '自动创建项目');
   assert.equal(await evaluate("document.getElementById('model-setup-note').classList.contains('hidden')"), false);
+  // Try the first-run example before selecting, trusting or creating any project.
+  const firstRunState = async () => {
+    const read = async (path) => {
+      const response = await fetch(origin + '/api/' + path, { headers: { 'x-pforge-token': server.token } });
+      assert.ok(response.ok);
+      return response.json();
+    };
+    return {
+      requests: await evaluate("performance.getEntriesByType('resource').filter((entry) => new URL(entry.name).pathname.startsWith('/api/')).length"),
+      active: await evaluate("sessionStorage.getItem('pforge.activeSession') !== null"),
+      draft: await evaluate("document.getElementById('prompt').value"),
+      tasks: (await read('tasks')).tasks.length,
+      jobs: (await read('jobs')).jobs.length,
+      trusted: (await read('projects/trust?path=' + encodeURIComponent(project))).trust.trusted,
+      models: (await read('settings')).models.length,
+      created: existsSync(join(home, 'projects')),
+      modelRequests,
+    };
+  };
+  const reachable = (selector) => evaluate(`(() => {
+    const node = document.querySelector(${JSON.stringify(selector)}), box = node.getBoundingClientRect();
+    return box.top >= 0 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth
+      && node.contains(document.elementFromPoint(box.left + box.width/2, box.top + box.height/2));
+  })()`);
+  const viewport = (width, height) => cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+  await fillComposer('prompt', '看完示例再发送');
+  const initial = await firstRunState();
+  assert.equal(initial.models, 0);
+  assert.equal(initial.trusted, false);
+  for (const [width, height] of [[1366, 820], [390, 844], [360, 640]]) {
+    await viewport(width, height);
+    await waitFor("innerWidth > 660 || document.getElementById('sidebar').getBoundingClientRect().right <= 0");
+    for (const selector of ['#setup-model-button', '#show-delivery-example']) {
+      assert.ok(await reachable(selector), selector + ' outside initial viewport at ' + width);
+    }
+    if (width === 360) await screenshot('start-small');
+    await pointerClick('#show-delivery-example');
+    await waitFor("document.querySelector('#delivery-example:modal') && document.activeElement.id === 'example-close'");
+    assert.ok(await reachable('#example-setup'));
+    assert.ok(await evaluate("document.querySelector('#delivery-example').innerText.includes('只读') && !document.querySelector('#delivery-example details[open]')"));
+    await screenshot('delivery-example-' + width);
+    await commandKey('Tab', 9);
+    assert.ok(await evaluate("document.activeElement.closest('#delivery-example') !== null"));
+    await pointerClick('#example-before summary');
+    await pointerClick('#example-after summary');
+    assert.ok(await evaluate(`(() => {
+      const dialog = document.getElementById('delivery-example');
+      return dialog.innerText.includes('not ok 2 - exact threshold') && dialog.innerText.includes('# pass 3')
+        && dialog.innerText.includes('需求未验收') && document.documentElement.scrollWidth <= innerWidth
+        && [...dialog.querySelectorAll('.example-body, pre, code')].every((el) => el.scrollWidth <= el.clientWidth);
+    })()`));
+    if (width === 1366) await screenshot('delivery-example-output');
+    if (width === 390) await pointerClick('#example-back');
+    else await commandKey('Escape', 27);
+    await waitFor("!document.getElementById('delivery-example').open && document.activeElement.id === 'show-delivery-example'");
+  }
+  assert.deepEqual(await firstRunState(), initial, 'Viewing the example must not touch the API or project');
+  await pointerClick('#show-delivery-example');
+  await pointerClick('#example-setup');
+  await waitFor("document.activeElement.id === 'custom-name' && !document.getElementById('delivery-example').open");
+  assert.ok(await reachable('#custom-name'));
+  await screenshot('first-provider-small');
+  await pointerClick('#cancel-custom-provider');
+  assert.equal(await evaluate('document.activeElement.id'), 'add-custom-provider');
+  await commandKey('Escape', 27);
+  assert.equal(await evaluate('document.activeElement.id'), 'show-delivery-example');
+  await viewport(640, 360);
+  await pointerClick('#setup-model-button');
+  await waitFor("document.activeElement.id === 'custom-name'");
+  assert.ok(await reachable('#custom-name'), 'Save bar covers the provider form in landscape');
+  await pointerClick('#drawer-close');
+  assert.equal(await evaluate('document.activeElement.id'), 'setup-model-button');
+  const { requests: beforeReads, ...beforeSetup } = initial;
+  const { requests: afterReads, ...afterSetup } = await firstRunState();
+  assert.ok(afterReads > beforeReads, 'Opening provider settings should read the local configuration');
+  assert.deepEqual(afterSetup, beforeSetup, 'Closing setup should preserve the draft and leave project state unchanged');
+  await viewport(1440, 1000);
+  await fillComposer('prompt', '');
   assert.equal(await evaluate("document.querySelector('.composer-upload-row')"), null);
   assert.equal(await evaluate("document.querySelector('[data-upload-picker=prompt]').textContent.trim()"), '');
   assert.equal(await evaluate("(() => { const upload = document.querySelector('[data-upload-picker=prompt]').getBoundingClientRect(); const send = document.getElementById('run-button').getBoundingClientRect(); return Math.abs((upload.top + upload.bottom - send.top - send.bottom) / 2) < 1 && upload.right <= send.left && upload.width <= 32; })()"), true);
@@ -321,6 +307,7 @@ try {
   assert.equal(modelRequests, 1);
   await click('#save-custom-provider');
   await waitFor(`!!document.querySelector('[data-edit-custom="mock"]')`);
+  assert.equal(await evaluate("document.getElementById('model-setup-note').classList.contains('hidden')"), true);
   assert.equal(await evaluate(`document.querySelector('#model-picker-button [data-model-label]').textContent`), 'Local test model');
   assert.equal(await evaluate(`document.querySelector('#custom-use-default')`), null);
   assert.equal(await evaluate(`Object.values(localStorage).join('').includes('local-test-only') || Object.values(sessionStorage).join('').includes('local-test-only')`), false);
@@ -506,7 +493,6 @@ try {
   // Command controls stay near the composer, discover real Pi resources and do not call a model for local operations.
   const beforeLocalCommands = modelRequests;
   const typeCommand = (text) => evaluate(`(() => { const input = document.getElementById('followup-prompt'); input.value = ${JSON.stringify(text)}; input.focus(); input.setSelectionRange(input.value.length,input.value.length); input.dispatchEvent(new Event('input')); })()`);
-  const commandKey = async (key, keyCode) => { await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key, windowsVirtualKeyCode: keyCode }); await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key, windowsVirtualKeyCode: keyCode }); };
   await typeCommand('/');
   await waitFor(`!document.getElementById('command-picker').classList.contains('hidden')`);
   assert.equal(await evaluate(`Array.from(document.querySelectorAll('#command-options [role=option]')).some(node => node.textContent.includes('/skill:smoke-review'))`), true);
@@ -1001,14 +987,13 @@ try {
   const ordinaryHistory = await (await fetch(origin + '/api/history', { headers: { 'x-pforge-token': server.token } })).json();
   assert.ok(snapshot.subagents.every((agent) => !JSON.stringify(ordinaryHistory).includes(agent.id)));
   assert.deepEqual(failures, []);
-  await writeFile(join(output, 'result.json'), JSON.stringify({ passed: true, checks: ['composer slash commands and keyboard selection', 'loaded Pi skills and prompt templates in command menu', 'context estimates and compaction beneath composer', 'manual compaction cancellation and unknown post-compaction usage', '390px command and context popovers', 'no manual link input', 'automatic tab recovery after browser bootstrap', 'HttpOnly cookie bootstrap', 'plain URL without stored token', 'eight settings tabs including network tools and memory and Pi compaction controls', 'skill content preview, Pi-native toggle persistence, local directory import/removal', 'active session skill command reload without a model request', 'centered composer labels and SVG chevrons', '390px skills settings layout', 'MCP configure/test/edit/disable/project override', 'MCP per-tool exposure persisted', 'MCP OAuth authorization link with blocked popups, PKCE callback, logout and cancellation', 'unsaved MCP editor survives OAuth completion', 'MCP live session connections and idle reconnection', 'MCP credentials not echoed or stored in browser', '390px MCP editor layout', 'add third-party service from empty configuration', 'searchable model dropdown with batch checkbox selection', 'visible provider reasoning capability and supported efforts', 'actual Pi inference test before saving', 'combined composer model and reasoning menu', 'unsupported model explanation', 'only supported reasoning efforts offered', 'high and low effort reach actual Pi upstream requests', 'session effort restored after page refresh', 'no redundant default-model controls in settings', 'no API key in browser storage or editor response', 'Agent Plan Ask mode selectors', 'Plan response without executing project verification', 'mode restored after page refresh', 'folder picker', 'real Pi prompt with local mock model', 'Agent verification output', 'Markdown diff rendering', 'composer stop and continuation with real Pi cancellation', 'interrupted state survives page refresh without replay', 'continuation returns to send on completion', 'right-side Git review outside the chat', 'project file preview and controlled terminal', 'diff scroll and selection survive refresh', 'review changes to a modal drawer at narrow widths', '390px review drawer and keyboard focus', 'project collapse', 'history restore', 'history rename pin archive trash restore without model requests', 'Markdown session export from history menu', 'keyboard and pointer session menus within viewport', 'native Pi user-edit and answer-continuation forks', 'fork source navigation and per-session draft isolation', 'restart restores session and draft without prompt replay', '390px model and effort menu stays within viewport', '390px provider editor and model multiselect layout', 'no uncaught browser errors'], screenshots }, null, 2));
+  await writeFile(join(output, 'workspace.json'), JSON.stringify({ passed: true, checks: ['read-only delivery example without API requests', 'first-use provider entry and drafts on desktop, narrow and landscape screens', 'composer slash commands and keyboard selection', 'loaded Pi skills and prompt templates in command menu', 'context estimates and compaction beneath composer', 'manual compaction cancellation and unknown post-compaction usage', '390px command and context popovers', 'no manual link input', 'automatic tab recovery after browser bootstrap', 'HttpOnly cookie bootstrap', 'plain URL without stored token', 'eight settings tabs including network tools and memory and Pi compaction controls', 'skill content preview, Pi-native toggle persistence, local directory import/removal', 'active session skill command reload without a model request', 'centered composer labels and SVG chevrons', '390px skills settings layout', 'MCP configure/test/edit/disable/project override', 'MCP per-tool exposure persisted', 'MCP OAuth authorization link with blocked popups, PKCE callback, logout and cancellation', 'unsaved MCP editor survives OAuth completion', 'MCP live session connections and idle reconnection', 'MCP credentials not echoed or stored in browser', '390px MCP editor layout', 'add third-party service from empty configuration', 'searchable model dropdown with batch checkbox selection', 'visible provider reasoning capability and supported efforts', 'actual Pi inference test before saving', 'combined composer model and reasoning menu', 'unsupported model explanation', 'only supported reasoning efforts offered', 'high and low effort reach actual Pi upstream requests', 'session effort restored after page refresh', 'no redundant default-model controls in settings', 'no API key in browser storage or editor response', 'Agent Plan Ask mode selectors', 'Plan response without executing project verification', 'mode restored after page refresh', 'folder picker', 'real Pi prompt with local mock model', 'Agent verification output', 'Markdown diff rendering', 'composer stop and continuation with real Pi cancellation', 'interrupted state survives page refresh without replay', 'continuation returns to send on completion', 'right-side Git review outside the chat', 'project file preview and controlled terminal', 'diff scroll and selection survive refresh', 'review changes to a modal drawer at narrow widths', '390px review drawer and keyboard focus', 'project collapse', 'history restore', 'history rename pin archive trash restore without model requests', 'Markdown session export from history menu', 'keyboard and pointer session menus within viewport', 'native Pi user-edit and answer-continuation forks', 'fork source navigation and per-session draft isolation', 'restart restores session and draft without prompt replay', '390px model and effort menu stays within viewport', '390px provider editor and model multiselect layout', 'no uncaught browser errors'], screenshots }, null, 2));
   console.log('Web browser smoke checks passed: background session navigation, per-chat pending modes without permission changes, slash commands, context usage, manual compaction and cancellation, memory layers and Pi compaction controls, MCP management, per-tool settings, OAuth login/logout/cancel and draft preservation, live session connections/reconnect, model/effort menu, provider capabilities, Agent/Plan/Ask, planned-task review, right-side Git review with project file preview and controlled terminal, independent scrolling and retained selection, narrow-screen review drawer and keyboard focus, history menus, recoverable trash, per-message Pi forks, isolated drafts and desktop/mobile layout. Screenshots: ' + output);
 } catch (error) {
   try { await captureFailure?.(error); } catch { /* Preserve the original assertion failure. */ }
   throw error;
 } finally {
-  socket?.close();
-  if (child && child.exitCode === null) { child.kill(); await Promise.race([new Promise((done) => child.once('exit', done)), new Promise((done) => setTimeout(done, 3000))]); }
+  await browser?.close();
   await server?.close();
   await oauthFixture.close();
   await new Promise((done) => modelServer.close(done));

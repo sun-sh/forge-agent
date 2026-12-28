@@ -95,6 +95,36 @@ describe('behavior calibration result projection', () => {
 });
 
 describe('execution results without unsupported resolution claims', () => {
+  it.each(['unmatched_after_edit', 'zero_tests_after_edit', 'missing_after_edit', 'partial_after_edit', 'failure_unattributed'] as const)(
+    'keeps %s visible after a syntax check and task restoration', (status) => {
+      const task = implemented();
+      task.directEvidence = {
+        version: 1, status, editedCodeFiles: ['app.py'], affectedTests: ['tests/test_app.py'],
+        matchedTests: [], testRunsAfterEdit: status === 'missing_after_edit' ? 0 : 1,
+        passedTestsAfterEdit: status === 'unmatched_after_edit' ? 1 : 0, failedTestsAfterEdit: 0,
+        zeroTestsAfterEdit: status === 'zero_tests_after_edit' ? 1 : 0,
+      };
+      const restored = restoreTask([{ type: 'custom', customType: 'pforge.task', data: task }])!;
+      expect(restored.directEvidence).toEqual(task.directEvidence);
+      expect(taskResult(restored)).toMatchObject({
+        checks: 'passed', directTestEvidence: status, deliveryState: 'needs_test_evidence',
+        execution: 'finished', acceptance: 'unverified', resolutionClaimed: false,
+      });
+    },
+  );
+
+  it('does not infer target matches when reopening a legacy test receipt', () => {
+    const task = implemented();
+    task.directEvidence = {
+      version: 1, status: 'passed_after_edit', editedCodeFiles: ['app.py'],
+      affectedTests: ['tests/test_app.py'], testRunsAfterEdit: 1, passedTestsAfterEdit: 1,
+      failedTestsAfterEdit: 0, zeroTestsAfterEdit: 0,
+    };
+    const restored = restoreTask([{ type: 'custom', customType: 'pforge.task', data: task }])!;
+    expect(restored.directEvidence).toEqual(task.directEvidence);
+    expect(restored.directEvidence?.matchedTests).toBeUndefined();
+    expect(taskResult(restored).resolutionClaimed).toBe(false);
+  });
   it('does not promote configured checks, their names, or model review into behavioral acceptance', () => {
     for (const command of ['python -m py_compile app.py', 'pytest tests/test_behavior.py', 'npm test']) {
       const task = implemented('planned'); task.verification!.report!.results[0]!.command = command;

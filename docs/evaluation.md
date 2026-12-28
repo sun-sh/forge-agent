@@ -2,15 +2,30 @@
 
 ## 中文摘要
 
-本页严格区分**当前版本工程回归**、**当前版本真实模型证据**与**历史提交实测快照**；三者不能互相替代，公开结果均绑定各自记录的代码、模型、协议与预算，不代表后续版本。
+每组结果只适用于报告记录的代码、模型、协议与预算。以下分别列出未发布改动、历史发布验证和真实模型对照。
 
-### 当前版本（`v0.3.2`）边界声明与实测证据
-- **确定性工程验证**：68 个测试文件 / Ubuntu 1,026 条 · Windows 1,029 条无模型测试（4 矩阵 CI）+ 开启 `pipefail` 与 `result.json` 强校验的 `web-ui-smoke` 浏览器验证；覆盖写时诊断、顺序无关的 `DirectEvidenceGate` 与 Shell 改文件失效检测、TAP/Node 24 测试摘要解析、零配置受影响测试探测（含 Django `runtests.py` / `unittest_*.py`）、可选 Docker 容器沙箱与保护路径，**仅证明工程链路，不代表模型编码修复率**。
-- **真实模型对照实测（`a3a66a6` / `063fe73`，2026-12-24）**：[完整报告](evaluations/direct-vs-bare-pi-2026-12-24.md)在 3 个基线与参考解均验过的陌生仓库（`mwaskom__seaborn-3010`、`pylint-dev__pylint-7080`、`django__django-17087`，`gpt-6.2-sol` / `medium` / `repeat=2`）上同预算对比 **Forge Direct** 与 **Forge 关闭 Direct 扩展对照组**（历史标识 `bare-pi`）：
-  - 基于首轮 trace 修复了 3 个真实工程缺陷（`063fe73`）并移除常驻 prompt/默认暴露的重复测试工具（`a3a66a6`），使 Forge Direct 请求总 Token 从 3.16M 降至 **1.98M（−37.3%）**、P50 耗时从 158.0s 降至 **123.6s（−21.8%）**，0 基础设施失败、0 误追问、0 回归（优化版仍较关闭扩展组多用 31.1% 请求 token，其中 95.7% 为缓存读取）。
-  - 官方通过率方面，两组持平，均为 **4/6**（`seaborn` 2/2、`django` 2/2、`pylint` 0/2），证实 Forge 的确定价值在于宿主治理与 fail-closed 安全护栏，而非夸大模型解题能力。`v0.3.2` 仅修复证据判定边界与浏览器 CI，未重跑付费模型。
+### 未发布 · 原失败用例与逐文件补测（2026-12-28）
+
+[36 个目标场景和固定源码样本](evaluations/direct-targets-2026-12-28.md)分别采用 `direct-targets-v1` 和 `direct-discovery-v1`。同一份场景脚本在首版 `8b01cea` 上符合 15/36，第二版符合 36/36。在独立断言失败的 21 个样例中，仍进入待验收的次数从 13 减至 0。最后一次执行触发补测追问的样例从 12 个增加至 20 个。报告保留了仍被阻断的正确改动。
+
+在首版仓库中，67 份有直接导入者的源码里，首选测试确实导入该源码的数量从 43 变为 67。该仓库参与过调试，不能推算陌生仓库表现或分支覆盖率。这些场景与 12 月 27 日的回归有重叠，不合并为独立样本。没有新增真实模型成绩。
+
+### 未发布 · Web Direct 交付回归（2026-12-27）
+
+[16 个场景的逐项对照](evaluations/direct-delivery-2026-12-27.md)使用同一套 `direct-delivery-v2` 断言。开发版符合 16/16，基线 `bf09631` 符合 3/16。基线有 3 项仅缺新增的匹配字段，另有 10 项行为或提示差异。例子包括目标测试失败后运行无关的 `npm test`、测试通过后再改代码、区分修改前后的失败。
+
+本地脚本生成模型回复，Pi 实际编辑文件、执行命令，Forge 通过 Web API 返回结果。另有浏览器回归核对文件、差异、执行记录及手动复查。这组测量只能说明这些软件行为。没有重跑付费模型，历史解题率保持原值。
+
+### 已发布版本 v0.3.2 的工程记录
+
+该版本记录了 68 个测试文件，Ubuntu 1,026 条、Windows 1,029 条，另有浏览器冒烟验证。覆盖写入诊断、Direct 测试判定、Shell 修改后的过期检测、TAP 和 Node 24 摘要、候选测试发现、可选 Docker 沙箱与保护路径。此次开发版改动另行验证。
 
 ### 历史提交的真实模型评测与归因
+
+- **真实模型对照实测（`a3a66a6` / `063fe73`，2026-12-24）**：[完整报告](evaluations/direct-vs-bare-pi-2026-12-24.md)在 3 个基线与参考解均验过的陌生仓库（`mwaskom__seaborn-3010`、`pylint-dev__pylint-7080`、`django__django-17087`，`gpt-6.2-sol` / `medium` / `repeat=2`）上同预算对比 **Forge Direct** 与 **Forge 关闭 Direct 扩展对照组**（历史标识 `bare-pi`）：
+  - 基于首轮 trace 修复了 3 个真实工程缺陷（`063fe73`）并移除常驻 prompt/默认暴露的重复测试工具（`a3a66a6`），使 Forge Direct 请求总 Token 从 3.16M 降至 **1.98M（−37.3%）**、P50 耗时从 158.0s 降至 **123.6s（−21.8%）**，0 基础设施失败、0 误追问、0 回归（优化版仍较关闭扩展组多用 31.1% 请求 token，其中 95.7% 为缓存读取）。
+  - 官方通过率方面，两组持平，均为 **4/6**（`seaborn` 2/2、`django` 2/2、`pylint` 0/2）。这组样本未显示解题率提升。`v0.3.2` 仅修复证据判定边界与浏览器 CI，未重跑付费模型。
+
 - **逐题失败归因（`eacb62f`，2026-12-24）**：[18 次执行逐题归因报告](evaluations/failure-attribution-2026-12-24.md)核查每条运行的补丁与官方测试日志，确认 17/18 非空补丁均准确找到目标文件且 0 回归；`pytest-8906` / `sphinx-8506` 主要受未公开精确文案与历史 AST 切分影响，而 `xarray-4094` 在 `planned` 上的 2 次未交付（1 次通过却误拦、1 次空补丁）均来自 `behavior_plan` 交接门禁。
 - **架构优化前后同题集对照（`eacb62f` vs `1b32733`）**：[2026-12-24 报告](evaluations/swebench-ablation-2026-12-24.md)在完全相同的 3 个陌生仓库（`xarray-4094` / `pytest-8906` / `sphinx-8506`）上复测：`InspectReadGuard` 将 `planned` 总 Token 从 9.84M 压降至 **3.77M（−61.6%）**，`xarray-4094` 单题从 4.02M 降至 **544K（−86.5%）**；`DirectEvidenceGate` + `AffectedTestDiscovery` 在 `direct` 路径稳定生效（2/6 通过，1.70M Token）；但 `planned` 仍受 `behavior_plan` 交接脆弱性影响（1/6 通过，0/6 完成），进一步验证了保持 Direct/Adaptive 默认的工程判断。
 - **陌生仓库改造前基线（`1b32733`）**：[2026-12-23 报告](evaluations/swebench-ablation-2026-12-23.md)使用 `gpt-6.2-sol`（`openai-responses` / `medium`）跑 3 个未测过的陌生仓库 × 每组 2 轮（18 次执行）；三组官方通过均为 2/6，Direct / Planned-no-review 误完成 4/6，Planned 为 0/6 误完成且 0/6 误拦，但 4 次阻断均来自宿主证据/基线/验证门禁，且总 Token 为 Direct 的 6.99 倍。
@@ -21,7 +36,11 @@
 
 ## English overview
 
-This index separates engineering regressions, fixtures and model evaluations. The latest fixed-patch reviewer qualification did not meet its preregistered threshold; native-evidence preparation was unavailable in all four cases, so efficacy remains unqualified. The older five-issue SWE-bench ablation is tied to its recorded code revision and does not establish a general planning/review benefit. Individual reports preserve their own protocols, failures and fingerprints.
+The [December 28 target comparison](evaluations/direct-targets-2026-12-28.md#english-summary) records 15/36 sets of assertions met on `8b01cea` and 36/36 on the candidate. Cases with failed independent assertions reaching user review fell from 13 to 0, while cases triggering a final-attempt follow-up rose from 12 to 20. First-choice direct import matches rose from 43/67 to 67/67 in a pinned sample from this repository. These selected checks overlap the earlier suite and do not measure model quality or behavioral coverage.
+
+The [unreleased Web Direct comparison](evaluations/direct-delivery-2026-12-27.md) checks 16 scripted scenarios under `direct-delivery-v2`. The candidate met all 16 sets of assertions. Baseline `bf09631` met three, lacked only the new target metadata in three, and differed in behavior or guidance in ten. A local fixture supplied the model turns. The tools, repository and commands ran locally. The v0.3.2 release checks and [December 24 live-model comparison](evaluations/direct-vs-bare-pi-2026-12-24.md) remain separate historical results. Both live arms resolved 4/6 attempts. No new model score was collected.
+
+The latest fixed-patch reviewer qualification missed its preregistered threshold. Native evidence was unavailable in all four cases. The older five-issue SWE-bench ablation is tied to its recorded revision. Individual reports preserve their own protocols, failures and fingerprints.
 
 ## Final boundary-evidence qualification — 2026-11-16
 

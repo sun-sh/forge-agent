@@ -4,7 +4,7 @@ import { JSDOM } from 'jsdom';
 import createDOMPurify from 'dompurify';
 import { marked } from 'marked';
 import { readFile } from 'node:fs/promises';
-import { safeMarkdown, sessionOutcome, verificationLabel, reviewStopView, taskPhaseLabel, taskPhaseSteps, behaviorCheckView } from '../src/web/ui/render.js';
+import { safeMarkdown, sessionOutcome, directTestView, verificationLabel, reviewStopView, taskPhaseLabel, taskPhaseSteps, behaviorCheckView } from '../src/web/ui/render.js';
 import { createSseParser, readEventStream, StreamError } from '../src/web/ui/stream.js';
 import { mountCustomProviders } from '../src/web/ui/providers.js';
 import { mountMcp } from '../src/web/ui/mcp.js';
@@ -222,6 +222,85 @@ describe('safe agent output', () => {
       expect(sessionOutcome({ task: { ...task, verification: protectedCheck } }).kind).toBe('failed');
     }
   });
+  it('keeps test scope, configured checks, artifacts and acceptance separate on the delivery card', async () => {
+    const { window, app } = await client(), find = (id) => window.document.getElementById(id);
+    app.state.sessionId = 'receipts';
+    const verification = {
+      status: 'passed', evidence: { freshness: 'current', workspace: { digest: 'a'.repeat(64) } },
+      report: { passed: true, results: [{ name: '语法检查', passed: true, exitCode: 0 }] },
+    };
+    const task = {
+      id: 'job', kind: 'change', workflow: 'direct', phase: 'complete', status: 'completed', verification,
+      changes: { available: true, files: [
+        { path: 'price.cjs', observed: true }, { path: 'preexisting.js', observed: false },
+      ] },
+    };
+    const states = [
+      ['passed_after_edit', { matchedTests: ['price.test.cjs'] }, '相关测试通过', 'passed'],
+      ['passed_after_edit', { configuredTests: ['price.test.cjs'], matchedTests: [] }, '配置中的相关测试通过', 'passed'],
+      ['passed_after_edit', {}, '测试命令通过', 'neutral'],
+      ['unmatched_after_edit', { passedTestsAfterEdit: 1 }, '相关测试未确认', 'warning'],
+      ['missing_after_edit', {}, '缺少 Agent 测试记录', 'warning'],
+      ['partial_after_edit', { matchedTests: ['tax.test.cjs'], testTargets: [{ source:'price.cjs', test: 'price.test.cjs', relation:'paired' }] }, '部分改动待补测', 'warning'],
+      ['failure_unattributed', { lastFailedCommand: 'node --test price.test.cjs' }, '测试失败，改动归属待确认', 'warning'],
+      ['failed_after_edit', { lastFailedCommand: 'node --test price.test.cjs', failedCasesUnconfirmed: true }, '原失败用例未确认通过', 'failed'],
+      ['failed_after_edit', { lastFailedCommand: 'node --test price.test.cjs', editedTestFiles: ['price.test.cjs'] }, '修改的测试未通过', 'failed'],
+      ['missing_after_edit', { testRunsAfterEdit: 1 }, '测试结果无法识别', 'warning'],
+      ['zero_tests_after_edit', {}, '执行了 0 项测试', 'warning'],
+      ['missing_after_edit', { staleAfterPass: true }, '测试结果已过期', 'warning'],
+      ['missing_after_edit', { unconfirmedAfterPass: true }, '测试结果待确认', 'warning'],
+      ['untested_no_affected', { affectedTests: [] }, '未发现相关测试', 'neutral'],
+      ['failed_after_edit', { lastFailedCommand: 'node --test price.test.cjs' }, '仍有测试失败', 'failed'],
+    ];
+    for (const [status, extra, label, tone] of states) {
+      const directEvidence = { status, affectedTests: ['price.test.cjs'], ...extra };
+      const result = { checks: 'passed', deliveryState: tone === 'warning' ? 'needs_test_evidence' : tone === 'failed' ? 'blocked' : 'ready_for_user_acceptance' };
+      const snapshot = { ...task, directEvidence, result, status: tone === 'failed' ? 'needs_attention' : 'completed' };
+      app.applySnapshot({ id: 'receipts', running: false, task: snapshot, verification, messages: [] });
+      expect(find('delivery-card').classList.contains('hidden')).toBe(false);
+      expect(find('delivery-card').dataset.tone).toBe(tone);
+      expect(find('delivery-test-label').textContent).toBe(label);
+      expect(find('delivery-recheck').classList.contains('hidden')).toBe(!['failed', 'warning'].includes(tone));
+      expect(find('composer-run-note').classList.contains('hidden')).toBe(true);
+      expect(find('run-status-label').textContent).toContain(label);
+      expect(find('delivery-title').textContent).toContain(tone === 'failed' ? '交付受阻' : '需求未验收');
+      expect(find('delivery-validation').textContent).toBe('配置检查通过 · 语法检查');
+      expect(find('delivery-artifacts').textContent).toContain('price.cjs');
+      expect(find('delivery-artifacts').textContent).not.toContain('preexisting.js');
+      expect(find('delivery-test-detail').textContent).toBeTruthy();
+      if (tone !== 'neutral') expect(find('delivery-test-detail').textContent).toContain('price.test.cjs');
+    }
+    find('delivery-changes').click();
+    expect(app.state.changes.reviewView).toBe('changes');
+    find('delivery-record').click();
+    expect(app.state.changes.reviewView).toBe('execution');
+    expect(find('delivery-history').contains(find('verification-report'))).toBe(true);
+    expect(find('delivery-history').contains(find('task-panel'))).toBe(true);
+    app.applySnapshot({ id: 'receipts', running: true, task: { ...task, id: 'another', status: 'running' }, messages: [] });
+    expect(find('delivery-history').childElementCount).toBe(0);
+    expect(find('conversation-view').contains(find('task-panel'))).toBe(true);
+    expect(find('run-status-label').classList.contains('sr-only')).toBe(false);
+    expect(directTestView({ ...task, result: { directTestEvidence: 'unmatched_after_edit' } }).tone).toBe('warning');
+    expect(directTestView({ ...task, directEvidence: { status: 'passed_after_edit', matchedTests: ['a'], affectedTests: ['a', 'b'] } }).detail).toContain('1 个候选未确认');
+  });
+  it('renders untrusted test paths as text and never presents historical passes as fresh', async () => {
+    const { window, app } = await client();
+    app.state.sessionId = 'unsafe-file';
+    const filename = '<img src=x>.test.js';
+    const directEvidence = { status: 'passed_after_edit', affectedTests: [filename], matchedTests: [filename] };
+    const task = { id: 'job', status: 'completed', kind: 'change', workflow: 'direct', phase: 'complete', directEvidence };
+    app.applySnapshot({ id: 'unsafe-file', task, messages: [] });
+    const card = window.document.getElementById('delivery-card');
+    expect(card.textContent).toContain(filename);
+    expect(card.textContent).toContain('当前版本未确认');
+    expect(card.dataset.tone).toBe('neutral');
+    expect(card.querySelector('img')).toBeNull();
+    const verification = { status: 'passed', evidence: { freshness: 'stale' } };
+    app.applySnapshot({ id: 'unsafe-file', task: { ...task, verification }, verification, messages: [] });
+    expect(card.textContent).toContain('测试结果已过期');
+    expect(card.textContent).not.toContain('相关测试通过');
+    expect(card.dataset.tone).toBe('failed');
+  });
   it('shows written artifacts and removes continuation for an implementation with no verify commands', async () => {
     const { window, app } = await client(), find = (id) => window.document.getElementById(id);
     app.state.sessionId = 'delivery'; app.state.project = { path: 'C:\\repo', name: 'repo' };
@@ -307,7 +386,7 @@ async function client(initial = {}) {
     matchMedia: () => reviewMedia,
     marked, DOMPurify: createDOMPurify(window), StreamError, mountCustomProviders, mountMcp, mountSkills, lifecycleUI,
     builtinCommands, filterCommands, parseCommand,
-    safeMarkdown, textContent: (content) => typeof content === 'string' ? content : (content || []).filter((part) => part.type === 'text').map((part) => part.text).join('\n'), sessionOutcome, verificationLabel, reviewStopView, taskPhaseLabel, taskPhaseSteps, behaviorCheckView,
+    safeMarkdown, textContent: (content) => typeof content === 'string' ? content : (content || []).filter((part) => part.type === 'text').map((part) => part.text).join('\n'), sessionOutcome, directTestView, verificationLabel, reviewStopView, taskPhaseLabel, taskPhaseSteps, behaviorCheckView,
     readEventStream: (_url, _token, options) => { streams.push(options); return new Promise((resolve) => options.signal.addEventListener('abort', resolve)); },
     fetch: async (url, init = {}) => {
       requests.push({ url, ...init });
@@ -346,6 +425,150 @@ async function client(initial = {}) {
 }
 
 function streamText(app, delta) { app.handleEvent({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta } }); }
+
+describe('First use without model credentials', () => {
+  it('keeps the example local to the page, including with a selected project and a draft', async () => {
+    const { window, app, requests, streams } = await client({ models: [] });
+    const doc = window.document, find = (id) => doc.getElementById(id);
+    const dialog = find('delivery-example');
+    // jsdom has no native dialog implementation. Edge/Chromium covers modality and Escape.
+    dialog.showModal = () => { dialog.open = true; };
+    dialog.close = () => { dialog.open = false; };
+    expect(find('model-setup-note').classList.contains('hidden')).toBe(false);
+    expect(find('start-intro').classList.contains('hidden')).toBe(true);
+    expect(dialog.querySelector('form, a, [data-task-action], [data-open-artifact]')).toBeNull();
+    find('prompt').value = '已有项目中的草稿';
+    const previous = [app.state.project, app.state.trust, app.state.task, app.state.sessionId];
+    const requestCount = requests.length;
+    find('show-delivery-example').click();
+    expect(dialog.open).toBe(true);
+    expect(dialog.textContent).toContain('只读');
+    expect(dialog.textContent).toContain('需求未验收');
+    find('example-before').open = true;
+    find('example-after').open = true;
+    find('example-back').click();
+    expect(dialog.open).toBe(false);
+    find('show-delivery-example').click();
+    expect(dialog.querySelector('details[open]')).toBeNull();
+    find('example-close').click();
+    expect(requests).toHaveLength(requestCount);
+    expect(streams).toHaveLength(0);
+    expect([app.state.project, app.state.trust, app.state.task, app.state.sessionId]).toEqual(previous);
+    expect(find('prompt').value).toBe('已有项目中的草稿');
+    find('show-delivery-example').click();
+    find('example-setup').click();
+    await vi.waitFor(() => expect(find('custom-name')).not.toBeNull());
+    expect(dialog.open).toBe(false);
+    expect(doc.activeElement).toBe(find('custom-name'));
+    find('cancel-custom-provider').click();
+    expect(doc.activeElement).toBe(find('add-custom-provider'));
+    find('drawer-close').click();
+    expect(doc.activeElement).toBe(find('show-delivery-example'));
+    expect(requests.slice(requestCount).every((request) => !request.method || request.method === 'GET')).toBe(true);
+  });
+
+  it('opens a blank provider directly, but keeps the ordinary service list and edit flow available', async () => {
+    const models = [model('a', { available: false })];
+    const { window, app } = await client({ firstRun: true, models });
+    const find = (id) => window.document.getElementById(id);
+    const original = window.fetch;
+    window.fetch = (url, init) => url === '/api/providers/custom'
+      ? Promise.resolve({ ok: true, json: async () => ({ providers: [{ id: 'mock', name: 'Saved', editable: true, models: [] }] }) })
+      : original(url, init);
+    expect(find('model-setup-note').classList.contains('hidden')).toBe(false);
+    find('setup-model-button').click();
+    await vi.waitFor(() => expect(find('custom-name')?.value).toBe(''));
+    expect(find('custom-id').value).not.toBe('mock');
+    find('drawer-close').click();
+    expect(window.document.activeElement).toBe(find('setup-model-button'));
+    await app.openSettings('provider');
+    expect(find('custom-name')).toBeNull();
+    window.document.querySelector('[data-edit-custom]').click();
+    expect(find('custom-name').value).toBe('Saved');
+    find('cancel-custom-provider').click();
+    expect(window.document.activeElement.dataset.editCustom).toBe('mock');
+    models[0].available = true;
+    await app.loadModels();
+    expect(find('model-setup-note').classList.contains('hidden')).toBe(true);
+    expect(find('start-intro').classList.contains('hidden')).toBe(false);
+  });
+
+  it('preserves unsent text and attachments when setup is needed, without creating a project or replaying a prompt', async () => {
+    const models = [];
+    const { window, app, requests } = await client({ firstRun: true, models });
+    const find = (id) => window.document.getElementById(id);
+    const attachment = { type: 'upload', name: 'notes.txt', text: 'draft' };
+    app.state.attachments = [attachment];
+    find('prompt').value = '未发送的任务';
+    find('composer').requestSubmit();
+    await vi.waitFor(() => expect(find('custom-name')).not.toBeNull());
+    models.push(model('ready'));
+    await app.loadModels();
+    find('drawer-close').click();
+    expect(window.document.activeElement).toBe(find('prompt'));
+    expect(find('prompt').value).toBe('未发送的任务');
+    expect(app.state.attachments).toEqual([attachment]);
+    expect(app.state.project).toBeNull();
+    expect(app.state.sessionId).toBeNull();
+    expect(requests.some((request) => request.method === 'POST')).toBe(false);
+  });
+
+  it('does not open an editor when reading the provider configuration fails', async () => {
+    const { window } = await client({ firstRun: true, models: [] });
+    const find = (id) => window.document.getElementById(id);
+    const original = window.fetch;
+    window.fetch = (url, init) => url === '/api/providers/custom'
+      ? Promise.resolve({ ok: false, status: 500, json: async () => ({ error: '无法读取服务配置' }) })
+      : original(url, init);
+    find('setup-model-button').click();
+    await vi.waitFor(() => expect(find('custom-provider-list')?.textContent).toContain('无法读取服务配置'));
+    expect(find('add-custom-provider').disabled).toBe(true);
+    expect(find('custom-name')).toBeNull();
+  });
+
+  it.each(['success', 'error'])('ignores a late settings %s after closing and immediately reopening setup', async (outcome) => {
+    const { window, app } = await client({ firstRun: true, models: [] });
+    const find = (id) => window.document.getElementById(id);
+    const original = window.fetch;
+    const pending = Promise.withResolvers();
+    window.fetch = (url, init) => url === '/api/config' ? pending.promise : original(url, init);
+    const first = app.openSettings('provider');
+    expect(find('drawer').classList.contains('hidden')).toBe(false);
+    find('drawer-close').click();
+    window.fetch = original;
+    find('setup-model-button').click();
+    await vi.waitFor(() => expect(find('custom-name')).not.toBeNull());
+    find('custom-name').value = '未保存的服务';
+    pending.resolve({ ok: outcome === 'success', status: outcome === 'success' ? 200 : 500,
+      json: async () => ({ error: '迟到的读取错误' }) });
+    await first;
+    expect(find('custom-name').value).toBe('未保存的服务');
+    expect(window.document.activeElement).toBe(find('custom-name'));
+    expect(find('toast-root').textContent).not.toContain('迟到的读取错误');
+  });
+
+  it('closes the example when local authorization expires and keeps the draft through recovery', async () => {
+    const { window, app } = await client({ firstRun: true, models: [] });
+    const find = (id) => window.document.getElementById(id);
+    const dialog = find('delivery-example');
+    dialog.showModal = () => { dialog.open = true; };
+    dialog.close = () => { dialog.open = false; };
+    find('prompt').value = '保留这段草稿';
+    find('show-delivery-example').click();
+    expect(dialog.open).toBe(true);
+    const original = window.fetch;
+    window.fetch = async () => ({ ok: false, status: 401, json: async () => ({}) });
+    await expect(app.api('/api/settings')).rejects.toMatchObject({ status: 401 });
+    expect(dialog.open).toBe(false);
+    expect(window.document.activeElement).toBe(find('auth-connect'));
+    find('show-delivery-example').click();
+    expect(dialog.open).toBe(false);
+    window.fetch = original;
+    expect(await app.recoverAuthorization()).toBe(true);
+    expect(find('prompt').value).toBe('保留这段草稿');
+    expect(app.state.sessionId).toBeNull();
+  });
+});
 
 describe('History navigation', () => {
   it('keeps a first-run composer unbound until the first message is sent', async () => {
@@ -1275,7 +1498,7 @@ describe('Web client integration', () => {
     expect(find('model-picker').classList.contains('hidden')).toBe(true);
     expect(window.document.activeElement).toBe(find('model-picker-button'));
     app.state.models = []; app.setModel(null); find('model-picker-button').click();
-    expect(find('chat-model-options').textContent).toContain('先添加服务');
+    expect(find('chat-model-options').textContent).toContain('先添加模型服务');
   });
 
   it('uses authoritative session capability snapshots after editing a provider instead of retaining stale catalog flags', async () => {
@@ -1652,7 +1875,7 @@ describe('Web client integration', () => {
       }
       return fetcher(url, init);
     };
-    await app.openSettings('provider', model('a'));
+    await app.openSettings('provider', { editModel: model('a') });
     const row = window.document.querySelector('[data-custom-model]');
     expect(row.open).toBe(true);
     expect(row.querySelector('[data-field="reasoning"]').closest('.provider-advanced')).toBeNull();

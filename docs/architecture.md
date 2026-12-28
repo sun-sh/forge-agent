@@ -78,6 +78,18 @@ custom system prompts, tool declarations, rules, project context, skills and mod
 policies, and leaves the stored transcript unchanged. Repository descriptions and
 earlier assistant introductions do not determine the current product interface.
 
+### Direct test evidence
+
+The Web adapter uses `collectWebDirectEvidence` for Pi's one-shot evidence follow-up and final settlement. It pairs tool calls with results on the selected branch and tracks source and test edits separately. Before the first built-in edit, a complete Git comparison with unchanged HEAD records a changed path or `null` in `details.forgeDirectChange` at failure time. Without a usable Git baseline, Direct tries to capture a workspace digest before the first shell command. An unchanged digest supports a baseline reproduction. Otherwise `forgeDirectUnattributed` preserves the failure without guessing a changed file.
+
+`src/task/direct-test-command.ts` preserves command identity, including filters. `src/task/node-test-report.ts` evaluates TAP and spec totals and, when unambiguous, compares individual case names in memory. A matching command cannot clear a known failed case by skipping it. The native tool error and exit status take priority. Condensed or truncated output cannot establish a pass.
+
+`src/verification/test-discovery.ts` groups candidates by source. A test edit is its own target. A source can have a paired filename or, without a pair, a relative static value import discovered by `src/verification/test-imports.ts`. The lexer reads bounded file contents without executing project code. Directory and cross-package name suggestions alone cannot confirm a target. Each explicitly linked source needs one matching passing file.
+
+When the existing verification plan covers all missing targets, the extension can defer to the trusted verification hook. Only complete, current single-file Node checks without filters or skips can supplement Agent passes. The host checks the report, protection and workspace digest again at settlement. It keeps configured and tool matches separate and never clears an Agent failure with a configured check.
+
+`refreshProjectEvidence` can invalidate full or partial passes even without configured verification. Attributed failures block delivery. A gap can finish with `needs_test_evidence` and allow an explicit, model-backed recheck. Adjacent continuations retain unresolved failures but must gather fresh passes. See [result semantics](task-results.md#english) and the [target comparison](evaluations/direct-targets-2026-12-28.md#english-summary).
+
 ## Product-owned task controller
 
 Adaptive Agent execution is the default path. The Web composer also exposes
@@ -118,9 +130,9 @@ in workspace fingerprints.
 
 The controller stores a versioned snapshot after phase changes, verification
 evidence, and review. On process restart a running snapshot becomes
-`interrupted`; the Web client shows **重新检查并继续**. It re-inspects the
-current workspace and does not replay the previous prompt or side effects
-automatically.
+`interrupted`. Selecting **继续** in the Web client triggers a fresh inspection
+of the current workspace. Restarting the service alone does not replay the
+previous prompt or its side effects.
 
 The budget runtime is attached to the host execution rather than to one phase.
 It therefore covers planned inspection, implementation, verification repairs,

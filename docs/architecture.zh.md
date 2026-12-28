@@ -51,6 +51,8 @@ Forge 不是 Pi 的替代品，也不是另一个独立 runtime。它是一个�
 
 这是默认路径。Forge 创建任务封套并记录预算、工具活动、文件产物和当前状态；Pi 在其中继续执行原生模型/工具回合。它适合普通编码任务和问答，不额外强制 Planner 或 reviewer。
 
+Web 端在 Pi 会话即将结束和最终收尾时复用 `collectWebDirectEvidence`。它对照任务开始时的 Git 基线，从当前分支的工具回执提取显式测试目标，按命令分别核对工作区版本。其他测试通过不能消除尚未复测的失败。失败阻断交付，缺少相关证据则保留可复查的 `needs_test_evidence`。参见[结果规则](task-results.md#中文)和[新旧版本对照](evaluations/direct-delivery-2026-12-27.md)。
+
 ### Planned 规划并执行
 
 只有用户明确选择时才启用：
@@ -73,7 +75,7 @@ Forge 将以下状态分开处理：
 
 ## 进一步阅读
 
-- 架构深读：architecture-deep-dive.md
-- 结果语义：task-results.md 的中文章节
-- 使用指南：usage.md
-- English architecture map：architecture.md
+- [架构深读](architecture-deep-dive.md)
+- [结果语义](task-results.md#中文)
+- [使用指南](usage.md)
+- [English architecture map](architecture.md)

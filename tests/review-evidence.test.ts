@@ -32,6 +32,11 @@ describe('independent review historical command evidence', () => {
     ['node --test', 'ℹ tests 1\nℹ pass 0\nℹ fail 0\nℹ skipped 1', 'test', 'zero_tests'],
     ['node --test', 'ℹ tests 2\nℹ pass 1\nℹ fail 1', 'test', 'failed'],
     ['npm test', '\u001b[32mTests\u001b[39m  43 passed (43)', 'test', 'passed'],
+    ['vitest run', 'Test Files  1 passed (1)\n   Tests  2 skipped (2)', 'test', 'zero_tests'],
+    ['vitest run', 'Test Files  1 passed (1)', 'test', 'unknown'],
+    ['jest', 'Test Suites: 1 passed, 1 total\nSnapshots: 1 passed, 1 total', 'test', 'unknown'],
+    ['jest', 'Test Suites: 1 passed, 1 total\nTests: 1 todo, 1 total', 'test', 'zero_tests'],
+    ['jest', 'Test Suites: 1 passed, 1 total\nTests: 1 skipped, 1 passed, 2 total', 'test', 'passed'],
     ['pytest', '0 passed, 3 failed', 'test', 'failed'],
     ['pytest', 'no tests ran in 0.01s', 'test', 'zero_tests'],
     ['python -m unittest', 'Ran 0 tests in 0.0s\n\nOK', 'test', 'zero_tests'],
@@ -44,6 +49,16 @@ describe('independent review historical command evidence', () => {
     const evidence = reviewCommandEvidence([phase('implement'), command('run', cmd), output('run', result)], 'task', tools);
     expect(evidence.commands[0]).toMatchObject({ kind, outcome });
     expect(evidence.commands[0]?.output.text).toBe(result);
+  });
+  it('honors native failure and truncation even when visible output reports a pass', () => {
+    const entries = [phase('implement'), ...[{ exit_code: 2 }, { truncated: true }, { exit_code: 1, truncated: true }].flatMap((structuredContent, i) => {
+      const id = String(i);
+      const reply = output(id, '1 passed');
+      return [command(id, 'pytest'), { ...reply, message: { ...reply.message, structuredContent } }];
+    })];
+    const evidence = reviewCommandEvidence(entries, 'task', tools);
+    expect(evidence.commands.map((record) => record.outcome)).toEqual(['failed', 'unknown', 'failed']);
+    expect(evidence.summary).toMatchObject({ failedReceipts: 2, sourceTruncatedReceipts: 2 });
   });
   it('preserves upstream Pi truncation without following its full-output file or passing arbitrary details', () => {
     const reply = { ...output('large', 'Pi tail excerpt'), message: { ...output('large', 'Pi tail excerpt').message, details: { truncation: { truncated: true }, fullOutputPath: '/private/transcript.txt', arbitrary: 'PRIVATE_DETAILS' } } };

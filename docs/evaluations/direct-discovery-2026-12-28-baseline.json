@@ -1,0 +1,844 @@
+{
+  "protocol": "direct-discovery-v1",
+  "revision": "8b01cea526eb0af35df895d74f20e9743c9778dd",
+  "sample": "47dd8dd3614517bea806035de85f33a82b1938db2a6761b807bce9349008da0c",
+  "build": "c147d8c9388e76546527bc261b60d4f52fe7a03ffc3c4253db2de441b4a89add",
+  "harness": "d791c343d9cee9ed54d3f1835308366a20a5b47646c0b9afdecff8104f0d6b3b",
+  "node": "v24.16.0",
+  "typescript": "5.7.3",
+  "platform": "win32",
+  "summary": {
+    "sources": 80,
+    "tests": 68,
+    "withImporters": 67,
+    "withCandidates": 50,
+    "withImportingCandidate": 44,
+    "firstCandidateImports": 43
+  },
+  "rows": [
+    {
+      "file": "src/config.ts",
+      "importers": [
+        "tests/pi-cli.test.ts",
+        "tests/protected-paths.test.ts",
+        "tests/sandbox.test.ts"
+      ],
+      "candidates": [],
+      "hits": []
+    },
+    {
+      "file": "src/identity.ts",
+      "importers": [
+        "tests/identity.test.ts"
+      ],
+      "candidates": [
+        "tests/identity.test.ts"
+      ],
+      "hits": [
+        "tests/identity.test.ts"
+      ]
+    },
+    {
+      "file": "src/pforge-home.ts",
+      "importers": [
+        "tests/pi-cli.test.ts"
+      ],
+      "candidates": [],
+      "hits": []
+    },
+    {
+      "file": "src/pi-cli.ts",
+      "importers": [
+        "tests/pi-cli.test.ts",
+        "tests/web-launch.test.ts"
+      ],
+      "candidates": [
+        "tests/pi-cli.test.ts"
+      ],
+      "hits": [
+        "tests/pi-cli.test.ts"
+      ]
+    },
+    {
+      "file": "src/task/behavior-correction.ts",
+      "importers": [
+        "tests/behavior-production-calibration.test.ts"
+      ],
+      "candidates": [],
+      "hits": []
+    },
+    {
+      "file": "src/task/behavior-design-budget.ts",
+      "importers": [
+        "tests/behavior-design-budget.test.ts"
+      ],
+      "candidates": [
+        "tests/behavior-design-budget.test.ts"
+      ],
+      "hits": [
+        "tests/behavior-design-budget.test.ts"
+      ]
+    },
+    {
+      "file": "src/task/behavior-runtime.ts",
+      "importers": [
+        "tests/behavior.test.ts"
+      ],
+      "candidates": [],
+      "hits": []
+    },
+    {
+      "file": "src/task/behavior.ts",
+      "importers": [
+        "tests/behavior-calibration.test.ts",
+        "tests/behavior-production-calibration.test.ts",
+        "tests/behavior.test.ts",
+        "tests/review-boundary-evidence.test.ts",
+        "tests/review-discrimination.test.ts",
+        "tests/review-handoff.test.ts",
+        "tests/task-context.test.ts",
+        "tests/task-result.test.ts"
+      ],
+      "candidates": [
+        "tests/behavior.test.ts",
+        "tests/behavior-replay.test.ts",
+        "tests/behavior-calibration.test.ts",
+        "tests/behavior-design-budget.test.ts",
+        "tests/behavior-production-calibration.test.ts"
+      ],
+      "hits": [
+        "tests/behavior.test.ts",
+        "tests/behavior-calibration.test.ts",
+        "tests/behavior-production-calibration.test.ts"
+      ]
+    },
+    {
+      "file": "src/task/budget.ts",
+      "importers": [
+        "tests/behavior-design-budget.test.ts",
+        "tests/task-budget.test.ts",
+        "tests/web-subagents.test.ts"
+      ],
+      "candidates": [
+        "tests/task-budget.test.ts",
+        "tests/web-budget.test.ts",
+        "tests/behavior-design-budget.test.ts"
+      ],
+      "hits": [
+        "tests/task-budget.test.ts",
+        "tests/behavior-design-budget.test.ts"
+      ]
+    },
+    {
+      "file": "src/task/checkpoints.ts",
+      "importers": [
+        "tests/checkpoints.test.ts",
+        "tests/web-evidence.test.ts",
+        "tests/web-lifecycle.test.ts",
+        "tests/web-modes.test.ts",
+        "tests/web-output-guard.test.ts",
+        "tests/web-service.test.ts",
+        "tests/web-subagents.test.ts"
+      ],
+      "candidates": [
+        "tests/checkpoints.test.ts"
+      ],
+      "hits": [
+        "tests/checkpoints.test.ts"
+      ]
+    },
+    {
+      "file": "src/task/context.ts",
+      "importers": [
+        "tests/task-context.test.ts",
+        "tests/task-plan.test.ts"
+      ],
+      "candidates": [
+        "tests/task-context.test.ts"
+      ],
+      "hits": [
+        "tests/task-context.test.ts"
+      ]
+    },
+    {
+      "file": "src/task/controller.ts",
+      "importers": [
+        "tests/behavior-production-calibration.test.ts",
+        "tests/behavior.test.ts",
+        "tests/direct-evidence.test.ts",
+        "tests/fault-injection.test.ts",
+        "tests/memory.test.ts",
+        "tests/review-discrimination.test.ts",
+        "tests/review-handoff.test.ts",
+        "tests/review-reasons.test.ts",
+        "tests/task-controller.test.ts",
+        "tests/task-lifecycle.test.ts",
+        "tests/task-plan.test.ts",
+        "tests/task-progress.test.ts",
+        "tests/task-result.test.ts",
+        "tests/task-timeline.test.ts"
+      ],
+      "candidates": [
+        "tests/task-controller.test.ts"
+      ],
+      "hits": [
+        "tests/task-controller.test.ts"
+      ]
+    },
+    {
+      "file": "src/task/direct-evidence.ts",
+      "importers": [
+        "tests/direct-evidence.test.ts"
+      ],
+      "candidates": [
+        "tests/direct-evidence.test.ts"
+      ],
+      "hits": [
+        "tests/direct-evidence.test.ts"
+      ]
+    },
+    {
+      "file": "src/task/git.ts",
+      "importers": [
+        "tests/task-controller.test.ts",
+        "tests/task-git.test.ts",
+        "tests/web-lifecycle.test.ts"
+      ],
+      "candidates": [
+        "tests/task-git.test.ts"
+      ],
+      "hits": [
+        "tests/task-git.test.ts"
+      ]
+    },
+    {
+      "file": "src/task/inspect-guard.ts",
+      "importers": [
+        "tests/inspect-guard.test.ts"
+      ],
+      "candidates": [
+        "tests/inspect-guard.test.ts"
+      ],
+      "hits": [
+        "tests/inspect-guard.test.ts"
+      ]
+    },
+    {
+      "file": "src/task/intent.ts",
+      "importers": [
+        "tests/task-controller.test.ts"
+      ],
+      "candidates": [],
+      "hits": []
+    },
+    {
+      "file": "src/task/lifecycle.ts",
+      "importers": [
+        "tests/direct-evidence.test.ts",
+        "tests/fault-injection.test.ts",
+        "tests/task-lifecycle.test.ts"
+      ],
+      "candidates": [
+        "tests/task-lifecycle.test.ts",
+        "tests/web-lifecycle.test.ts"
+      ],
+      "hits": [
+        "tests/task-lifecycle.test.ts"
+      ]
+    },
+    {
+      "file": "src/task/output-guard.ts",
+      "importers": [
+        "tests/fault-injection.test.ts"
+      ],
+      "candidates": [
+        "tests/web-output-guard.test.ts"
+      ],
+      "hits": []
+    },
+    {
+      "file": "src/task/persistence.ts",
+      "importers": [
+        "tests/task-persistence.test.ts"
+      ],
+      "candidates": [
+        "tests/task-persistence.test.ts"
+      ],
+      "hits": [
+        "tests/task-persistence.test.ts"
+      ]
+    },
+    {
+      "file": "src/task/plan.ts",
+      "importers": [
+        "tests/review-handoff.test.ts",
+        "tests/task-context.test.ts",
+        "tests/task-plan.test.ts"
+      ],
+      "candidates": [
+        "tests/task-plan.test.ts"
+      ],
+      "hits": [
+        "tests/task-plan.test.ts"
+      ]
+    },
+    {
+      "file": "src/task/progress.ts",
+      "importers": [
+        "tests/task-progress.test.ts"
+      ],
+      "candidates": [
+        "tests/task-progress.test.ts",
+        "tests/web-progress.test.ts"
+      ],
+      "hits": [
+        "tests/task-progress.test.ts"
+      ]
+    },
+    {
+      "file": "src/task/queue.ts",
+      "importers": [
+        "tests/task-queue.test.ts",
+        "tests/web-queue.test.ts"
+      ],
+      "candidates": [
+        "tests/task-queue.test.ts",
+        "tests/web-queue.test.ts"
+      ],
+      "hits": [
+        "tests/task-queue.test.ts",
+        "tests/web-queue.test.ts"
+      ]
+    },
+    {
+      "file": "src/task/registry.ts",
+      "importers": [
+        "tests/task-lifecycle.test.ts",
+        "tests/task-registry.test.ts",
+        "tests/task-result.test.ts"
+      ],
+      "candidates": [
+        "tests/task-registry.test.ts"
+      ],
+      "hits": [
+        "tests/task-registry.test.ts"
+      ]
+    },
+    {
+      "file": "src/task/result.ts",
+      "importers": [
+        "tests/behavior.test.ts",
+        "tests/direct-evidence.test.ts",
+        "tests/fault-injection.test.ts",
+        "tests/review-reasons.test.ts",
+        "tests/task-result.test.ts"
+      ],
+      "candidates": [
+        "tests/task-result.test.ts"
+      ],
+      "hits": [
+        "tests/task-result.test.ts"
+      ]
+    },
+    {
+      "file": "src/task/review-boundary-evidence.ts",
+      "importers": [
+        "tests/review-boundary-evidence.test.ts"
+      ],
+      "candidates": [
+        "tests/review-boundary-evidence.test.ts"
+      ],
+      "hits": [
+        "tests/review-boundary-evidence.test.ts"
+      ]
+    },
+    {
+      "file": "src/task/review-budget.ts",
+      "importers": [
+        "tests/web-subagents.test.ts"
+      ],
+      "candidates": [],
+      "hits": []
+    },
+    {
+      "file": "src/task/review-discrimination.ts",
+      "importers": [
+        "tests/review-discrimination.test.ts"
+      ],
+      "candidates": [
+        "tests/review-discrimination.test.ts"
+      ],
+      "hits": [
+        "tests/review-discrimination.test.ts"
+      ]
+    },
+    {
+      "file": "src/task/review-evidence.ts",
+      "importers": [
+        "tests/review-evidence.test.ts",
+        "tests/review-handoff.test.ts"
+      ],
+      "candidates": [
+        "tests/review-evidence.test.ts"
+      ],
+      "hits": [
+        "tests/review-evidence.test.ts"
+      ]
+    },
+    {
+      "file": "src/task/review-handoff.ts",
+      "importers": [
+        "tests/review-discrimination.test.ts",
+        "tests/review-handoff.test.ts"
+      ],
+      "candidates": [
+        "tests/review-handoff.test.ts"
+      ],
+      "hits": [
+        "tests/review-handoff.test.ts"
+      ]
+    },
+    {
+      "file": "src/task/review-telemetry.ts",
+      "importers": [
+        "tests/review-telemetry.test.ts"
+      ],
+      "candidates": [
+        "tests/review-telemetry.test.ts"
+      ],
+      "hits": [
+        "tests/review-telemetry.test.ts"
+      ]
+    },
+    {
+      "file": "src/task/review.ts",
+      "importers": [
+        "tests/behavior.test.ts",
+        "tests/review-discrimination.test.ts",
+        "tests/review-reasons.test.ts",
+        "tests/task-controller.test.ts",
+        "tests/web-subagents.test.ts"
+      ],
+      "candidates": [
+        "tests/review-handoff.test.ts",
+        "tests/review-reasons.test.ts",
+        "tests/review-evidence.test.ts",
+        "tests/review-telemetry.test.ts",
+        "tests/review-discrimination.test.ts",
+        "tests/review-counterexamples.test.js"
+      ],
+      "hits": [
+        "tests/review-reasons.test.ts",
+        "tests/review-discrimination.test.ts"
+      ]
+    },
+    {
+      "file": "src/task/shell-timeout.ts",
+      "importers": [
+        "tests/shell-timeout.test.ts"
+      ],
+      "candidates": [
+        "tests/shell-timeout.test.ts"
+      ],
+      "hits": [
+        "tests/shell-timeout.test.ts"
+      ]
+    },
+    {
+      "file": "src/task/timeline.ts",
+      "importers": [
+        "tests/task-timeline.test.ts"
+      ],
+      "candidates": [
+        "tests/task-timeline.test.ts"
+      ],
+      "hits": [
+        "tests/task-timeline.test.ts"
+      ]
+    },
+    {
+      "file": "src/task/worktrees.ts",
+      "importers": [
+        "tests/checkpoints.test.ts"
+      ],
+      "candidates": [],
+      "hits": []
+    },
+    {
+      "file": "src/tools/command.ts",
+      "importers": [
+        "tests/verification.test.ts"
+      ],
+      "candidates": [],
+      "hits": []
+    },
+    {
+      "file": "src/tools/sandbox.ts",
+      "importers": [
+        "tests/sandbox.test.ts"
+      ],
+      "candidates": [
+        "tests/sandbox.test.ts"
+      ],
+      "hits": [
+        "tests/sandbox.test.ts"
+      ]
+    },
+    {
+      "file": "src/verification/auto-verify.ts",
+      "importers": [
+        "tests/auto-verify.test.ts"
+      ],
+      "candidates": [
+        "tests/auto-verify.test.ts"
+      ],
+      "hits": [
+        "tests/auto-verify.test.ts"
+      ]
+    },
+    {
+      "file": "src/verification/edit-diagnostics.ts",
+      "importers": [
+        "tests/edit-diagnostics.test.ts"
+      ],
+      "candidates": [
+        "tests/edit-diagnostics.test.ts"
+      ],
+      "hits": [
+        "tests/edit-diagnostics.test.ts"
+      ]
+    },
+    {
+      "file": "src/verification/evidence.ts",
+      "importers": [
+        "tests/protected-paths.test.ts",
+        "tests/verification-evidence.test.ts"
+      ],
+      "candidates": [
+        "tests/verification-evidence.test.ts",
+        "tests/web-evidence.test.ts",
+        "tests/direct-evidence.test.ts",
+        "tests/review-evidence.test.ts",
+        "tests/review-boundary-evidence.test.ts"
+      ],
+      "hits": [
+        "tests/verification-evidence.test.ts"
+      ]
+    },
+    {
+      "file": "src/verification/pi-extension.ts",
+      "importers": [
+        "tests/pi-verification.test.ts",
+        "tests/protected-paths.test.ts",
+        "tests/review-handoff.test.ts",
+        "tests/verification-evidence.test.ts"
+      ],
+      "candidates": [],
+      "hits": []
+    },
+    {
+      "file": "src/verification/protected.ts",
+      "importers": [
+        "tests/fault-injection.test.ts",
+        "tests/protected-paths.test.ts"
+      ],
+      "candidates": [
+        "tests/protected-paths.test.ts"
+      ],
+      "hits": [
+        "tests/protected-paths.test.ts"
+      ]
+    },
+    {
+      "file": "src/verification/test-discovery.ts",
+      "importers": [
+        "tests/direct-evidence.test.ts"
+      ],
+      "candidates": [],
+      "hits": []
+    },
+    {
+      "file": "src/verification/verify.ts",
+      "importers": [
+        "tests/task-controller.test.ts",
+        "tests/verification.test.ts"
+      ],
+      "candidates": [
+        "tests/auto-verify.test.ts"
+      ],
+      "hits": []
+    },
+    {
+      "file": "src/web/auth.ts",
+      "importers": [
+        "tests/web-lifecycle.test.ts",
+        "tests/web-service.test.ts"
+      ],
+      "candidates": [],
+      "hits": []
+    },
+    {
+      "file": "src/web/conversations.ts",
+      "importers": [
+        "tests/web-conversations.test.ts"
+      ],
+      "candidates": [
+        "tests/web-conversations.test.ts"
+      ],
+      "hits": [
+        "tests/web-conversations.test.ts"
+      ]
+    },
+    {
+      "file": "src/web/executions.ts",
+      "importers": [
+        "tests/project-executions.test.ts"
+      ],
+      "candidates": [
+        "tests/project-executions.test.ts"
+      ],
+      "hits": [
+        "tests/project-executions.test.ts"
+      ]
+    },
+    {
+      "file": "src/web/files.ts",
+      "importers": [
+        "tests/web-files.test.ts"
+      ],
+      "candidates": [
+        "tests/web-files.test.ts",
+        "tests/web-tasks-files.test.ts"
+      ],
+      "hits": [
+        "tests/web-files.test.ts"
+      ]
+    },
+    {
+      "file": "src/web/history.ts",
+      "importers": [
+        "tests/history.test.ts",
+        "tests/web-conversations.test.ts"
+      ],
+      "candidates": [
+        "tests/history.test.ts"
+      ],
+      "hits": [
+        "tests/history.test.ts"
+      ]
+    },
+    {
+      "file": "src/web/http.ts",
+      "importers": [
+        "tests/web-http.test.ts"
+      ],
+      "candidates": [
+        "tests/web-http.test.ts"
+      ],
+      "hits": [
+        "tests/web-http.test.ts"
+      ]
+    },
+    {
+      "file": "src/web/memory.ts",
+      "importers": [
+        "tests/memory.test.ts",
+        "tests/web-lifecycle.test.ts"
+      ],
+      "candidates": [
+        "tests/memory.test.ts"
+      ],
+      "hits": [
+        "tests/memory.test.ts"
+      ]
+    },
+    {
+      "file": "src/web/modes.ts",
+      "importers": [
+        "tests/web-modes.test.ts",
+        "tests/web-network.test.ts"
+      ],
+      "candidates": [
+        "tests/web-modes.test.ts"
+      ],
+      "hits": [
+        "tests/web-modes.test.ts"
+      ]
+    },
+    {
+      "file": "src/web/network.ts",
+      "importers": [
+        "tests/web-network.test.ts"
+      ],
+      "candidates": [
+        "tests/web-network.test.ts"
+      ],
+      "hits": [
+        "tests/web-network.test.ts"
+      ]
+    },
+    {
+      "file": "src/web/open-browser.ts",
+      "importers": [
+        "tests/pi-cli.test.ts"
+      ],
+      "candidates": [],
+      "hits": []
+    },
+    {
+      "file": "src/web/projects.ts",
+      "importers": [
+        "tests/web-projects.test.ts"
+      ],
+      "candidates": [
+        "tests/web-projects.test.ts"
+      ],
+      "hits": [
+        "tests/web-projects.test.ts"
+      ]
+    },
+    {
+      "file": "src/web/providers.ts",
+      "importers": [
+        "tests/web-providers.test.ts"
+      ],
+      "candidates": [
+        "tests/web-providers.test.ts"
+      ],
+      "hits": [
+        "tests/web-providers.test.ts"
+      ]
+    },
+    {
+      "file": "src/web/server.ts",
+      "importers": [
+        "tests/history.test.ts",
+        "tests/web-budget.test.ts",
+        "tests/web-console-pi.test.ts",
+        "tests/web-evidence.test.ts",
+        "tests/web-lifecycle.test.ts",
+        "tests/web-mcp.test.ts",
+        "tests/web-modes.test.ts",
+        "tests/web-output-guard.test.ts",
+        "tests/web-progress.test.ts",
+        "tests/web-providers.test.ts",
+        "tests/web-queue.test.ts",
+        "tests/web-service.test.ts",
+        "tests/web-subagents.test.ts",
+        "tests/web-tasks-files.test.ts"
+      ],
+      "candidates": [],
+      "hits": []
+    },
+    {
+      "file": "src/web/service.ts",
+      "importers": [
+        "tests/web-service.test.ts"
+      ],
+      "candidates": [
+        "tests/web-service.test.ts"
+      ],
+      "hits": [
+        "tests/web-service.test.ts"
+      ]
+    },
+    {
+      "file": "src/web/session-extensions.ts",
+      "importers": [
+        "tests/direct-evidence.test.ts"
+      ],
+      "candidates": [],
+      "hits": []
+    },
+    {
+      "file": "src/web/skills.ts",
+      "importers": [
+        "tests/web-skills.test.ts"
+      ],
+      "candidates": [
+        "tests/web-skills.test.ts"
+      ],
+      "hits": [
+        "tests/web-skills.test.ts"
+      ]
+    },
+    {
+      "file": "src/web/subagents.ts",
+      "importers": [
+        "tests/web-subagents.test.ts"
+      ],
+      "candidates": [
+        "tests/web-subagents.test.ts"
+      ],
+      "hits": [
+        "tests/web-subagents.test.ts"
+      ]
+    },
+    {
+      "file": "src/web/ui/commands.js",
+      "importers": [
+        "tests/web-ui.test.js"
+      ],
+      "candidates": [],
+      "hits": []
+    },
+    {
+      "file": "src/web/ui/lifecycle.js",
+      "importers": [
+        "tests/web-ui.test.js"
+      ],
+      "candidates": [
+        "tests/web-lifecycle.test.ts",
+        "tests/task-lifecycle.test.ts"
+      ],
+      "hits": []
+    },
+    {
+      "file": "src/web/ui/mcp.js",
+      "importers": [
+        "tests/web-ui.test.js"
+      ],
+      "candidates": [
+        "tests/web-mcp.test.ts"
+      ],
+      "hits": []
+    },
+    {
+      "file": "src/web/ui/providers.js",
+      "importers": [
+        "tests/web-ui.test.js"
+      ],
+      "candidates": [
+        "tests/web-providers.test.ts"
+      ],
+      "hits": []
+    },
+    {
+      "file": "src/web/ui/render.js",
+      "importers": [
+        "tests/review-reasons.test.ts",
+        "tests/web-ui.test.js"
+      ],
+      "candidates": [],
+      "hits": []
+    },
+    {
+      "file": "src/web/ui/skills.js",
+      "importers": [
+        "tests/web-ui.test.js"
+      ],
+      "candidates": [
+        "tests/web-skills.test.ts"
+      ],
+      "hits": []
+    },
+    {
+      "file": "src/web/ui/stream.js",
+      "importers": [
+        "tests/web-ui.test.js"
+      ],
+      "candidates": [],
+      "hits": []
+    }
+  ]
+}

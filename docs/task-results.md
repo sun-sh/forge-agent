@@ -4,7 +4,7 @@
 
 ## 中文
 
-Forge 将“宿主执行流程已结束”与“用户需求已验收”分开。当前通用 `verify` 命令和独立模型审阅，都没有机器可核对的完整需求覆盖契约。因此无论 Direct 还是 Planned，代码实现结束后都只报告 **已实现 · 需求未验收**（`implemented_unverified`）。命令实际通过仍单独显示“配置检查通过”；模型审阅通过也单独列出，不升级为问题已解决。
+Forge 分开报告执行状态、配置检查和需求验收。Direct 和 Planned 完成代码修改后通常返回 `implemented_unverified`。Web Direct 交付卡显示“执行结束 · 需求未验收”，另行列出相关测试和配置检查。尚有测试失败时显示“交付受阻”。配置命令通过或模型审阅通过都不能证明全部业务需求已满足。
 
 ### API 与兼容
 
@@ -16,6 +16,7 @@ Forge 将“宿主执行流程已结束”与“用户需求已验收”分开�
   "status": "implemented_unverified",
   "execution": "finished",
   "acceptance": "unverified",
+  "deliveryState": "ready_for_user_acceptance",
   "resolutionClaimed": false,
   "checks": "passed",
   "modelReview": "passed"
@@ -30,6 +31,47 @@ Forge 将“宿主执行流程已结束”与“用户需求已验收”分开�
 旧的 `task.status=completed`、`session.outcome=completed`、`phase=complete` 和队列 `status=completed` 保留为**调度/执行生命周期兼容字段**，仅表示该执行通过既有宿主门禁并结束，不能被接入方理解为 `resolved`。接入方应读取 `task.result` 判断交付声明，而不是把旧布尔值重命名为正确性。队列界面显示“队列执行结束”，会话、交付卡及任务中心使用未验收结果。
 
 `result` 从当前任务与证据计算，不作为第二套状态存储；历史恢复、证据过期、保护失败和收尾异常都重新派生。旧 Pi 日志、任务 ID、重试额度、队列和继续行为不迁移，不因为“需求未验收”自动重新运行、卡住输入或制造额外 reviewer 调用。现有验证失败、保护变化、Planned 审阅阻断和持久化失败仍阻止正常结束。
+
+### Web Direct 的测试与交付
+
+优先读取派生的 `result.deliveryState`。进行中为 `in_progress`，阻断为 `blocked`，只读任务为 `not_applicable`。其余 Direct 任务中，测试证据不足优先显示 `needs_test_evidence`；没有配置验证时为 `unconfigured_unverified`；其余可交给用户检查的结果为 `ready_for_user_acceptance`。后三者都不代表验收通过。`needs_test_evidence` 可以与 `task.status=completed` 及 `result.checks=passed` 同时出现。
+
+`result.directTestEvidence` 对应 `task.directEvidence.status`，描述本次执行时的测试观察。CLI、只读工作流和不产生此记录的旧任务可以省略该字段。
+
+| 状态 | 含义 |
+| --- | --- |
+| `no_code_edits` | 没有观察到本任务修改源码或测试，也没有待确认归属的失败 |
+| `passed_after_edit` | 每个有明确关联的改动至少有一个匹配的通过文件，或没有候选时观察到通过摘要 |
+| `failed_after_edit` | 仍有修改后的失败命令未成功复测，阻断交付 |
+| `failure_unattributed` | 观察到测试失败但来源不明，保留失败记录并要求补测 |
+| `partial_after_edit` | 已有部分明确目标通过，仍有改动未确认或改动列表被截断 |
+| `unmatched_after_edit` | 有通过记录，但未能把通过结果归到任何候选文件 |
+| `zero_tests_after_edit` | 未得到有效通过，且看到零测试或全跳过摘要 |
+| `missing_after_edit` | 发现候选，但未得到可用的测试结果，包括无法识别的输出 |
+| `untested_no_affected` | 没有可用的通过结果，也没有发现候选，不单因此追问或阻断 |
+
+每条 `task.directEvidence` 保持版本 1，旧会话可以缺少新增字段。
+
+| 字段 | 读取方式 |
+| --- | --- |
+| `editedCodeFiles`、`editedTestFiles` | 各最多 50 个观察到的文件。只编辑测试文件也会记录 |
+| `testTargets` | 最多 12 组 `{source, test, relation}`，优先未测目标。每组只显示一个代表文件 |
+| `affectedTests`、`matchedTests`、`configuredTests` | 最多 12 个可见候选。后两项分别列出其中有 Agent 工具通过记录和有可信配置通过记录的文件，可重叠 |
+| `discoveryIncomplete` | 搜索、改动清单或显示数量受限，不能据此声称已找全所有测试 |
+| `failedCasesUnconfirmed` | 同一命令复测后仍无法确认原失败用例通过，例如被跳过、明细不全或没有命中 |
+| `unresolvedFailedCommands`、`lastFailedCommand` | 最多 12 条未解除的失败命令摘要及最近一条。疑似敏感命令被替换，原始记录仍按会话权限管理 |
+
+`relation` 的取值包括直接编辑的测试 `edited`、对应目录下的同名配对 `paired`、部分 JS / TS 测试中的相对静态导入 `imported` 和仅凭目录或名称推荐的 `suggested`。前三类按改动文件分别确认，只需要一个对应测试通过。最后一类不能独立确认目标，也不要求跑完每个备选。命令计数只统计本轮最后一次显式编辑后的工具调用次数，配置结果和用例数另计。
+
+匹配依赖 Pi 内置 Shell 的调用参数和可识别摘要，支持常见的 Node、Vitest、Jest、pytest 文件参数及 unittest 和 Django 模块标签。复测保留大小写、筛选条件和未知选项，只规范化有限的字面路径、引号与展示选项。不会展开包脚本、复合命令和通配符。多文件命令有跳过时不能仅凭汇总判断哪些文件通过。
+
+Node TAP 和 spec 在明细完整、单文件、用例名唯一且非嵌套时可以比对原失败用例。可识别的原失败用例必须在复测中通过。不能确认身份且复测含跳过时仍保留失败。筛选落空而只收到文件级通过时计零项，单独的文件加载不能确认用例。非零退出和工具错误仍算失败。截断或压缩的输出不能确认通过。
+
+只有可信项目的完整验证通过、保护检查正常、工作区摘要相同且命令明确为未筛选的单文件 `node --test`，才考虑用配置结果补齐目标。还需可用的完整逐项通过记录且没有跳过。仅安排检查可以避免重复追问，不能作为通过证据。配置检查不会解除工具失败。
+
+Web 会用工作区摘要逐条核对本轮通过的测试。`workspaceDigest` 记录所依据的版本，即使没有配置 `verify` 也会在项目证据刷新时核对。`staleAfterPass` 或 `unconfirmedAfterPass` 表示旧结果过期或无法确认。原始状态与匹配文件可能保留，消费方应一起读取标志和 `deliveryState`。历史记录缺字段时不反推匹配范围。文件观察有数量、时间和大小上限，详见[架构说明](architecture-deep-dive.md)。
+
+可信项目中，Direct 每次执行最多触发一次测试补充提示，受当前预算约束。它与配置验证的 `verifyRetries` 和 Planned 审阅补证分别计数。提示后仍失败会阻断交付，缺失、零测试、未匹配、过期或无法确认的结果会留下证据缺口。用户可在当前活动会话显式调用 `POST /api/tasks/:id/recheck`，包括有此缺口但配置检查已通过的任务。它启动新的模型执行，可能修改文件、产生费用。仅沿同一分支相邻的 `resumeOf` 记录保留待复测失败，历史通过结果不会自动算作本轮通过。独立新任务重新开始。
 
 ### 审阅补证与恢复
 
@@ -57,7 +99,7 @@ Planned tasks may persist `reviewEvidenceRepairs: 0 | 1`; an absent legacy field
 
 Forge separates workflow settlement from requirement acceptance. Generic configured commands and an independent model review do not carry a host-verifiable contract covering every requested behavior. Both workflows therefore expose implemented-but-unverified delivery rather than certifying resolution. Configured-command and model-review evidence remain separate.
 
-Session snapshots, task SSE events, task lists and details derive a versioned `task.result` with `status`, `execution`, `acceptance`, `checks`, `modelReview` and `resolutionClaimed`. A code change normally ends as `implemented_unverified`, with `execution=finished`, `acceptance=unverified` and `resolutionClaimed=false`. Read-only answers/checks are not labeled implementation. Running, blocked, stale, protection and finalization cases remain distinct. Derived fields are recomputed rather than persisted as another source of truth.
+Session snapshots, task SSE events, task lists and details derive a versioned `task.result` with `status`, `execution`, `acceptance`, `deliveryState`, `checks`, `modelReview` and `resolutionClaimed`. A code change normally ends as `implemented_unverified`, with `execution=finished`, `acceptance=unverified` and `resolutionClaimed=false`. Read-only answers/checks are not labeled implementation. Running, blocked, stale, protection and finalization cases remain distinct. Derived fields are recomputed rather than persisted as another source of truth.
 
 The existing `task.status=completed`, `session.outcome=completed`, `phase=complete` and completed queue jobs are legacy **execution/scheduler** fields, not `resolved`. Consumers must use `task.result` for product delivery claims. No existing history, retry allowance, queue scheduling or continuation is migrated. Unverified acceptance alone neither restarts work nor adds model calls; existing verification/protection/review gates remain in force.
 
@@ -71,6 +113,46 @@ See [review outcomes / 审阅结果](review-outcomes.md) for structured stop rea
 
 The stop/action surface additionally distinguishes explicitly typed `missing_execution` / `run_required_tests` with `issueCount=0`. Optional host-owned `review.evidenceIssues` retains normalized finding kinds/text across persistence and restore; mixed concrete defects remain `code_defects` / `fix_code`. No kind is inferred from historical prose. This is recovery guidance only: task-result/resolution definitions, model calls and budgets are unchanged.
 
+### Direct test evidence in the Web client
+
+Read `result.deliveryState` before interpreting any run-time receipt. `in_progress`, `blocked` and `not_applicable` take precedence. A Direct test gap yields `needs_test_evidence` even if `task.status=completed` and `result.checks=passed`. Otherwise an unconfigured task yields `unconfigured_unverified` and a reviewable change can yield `ready_for_user_acceptance`. None of these states grants acceptance.
+
+The optional `result.directTestEvidence` mirrors `task.directEvidence.status`. It describes what the host observed at execution time.
+
+| Status | Meaning |
+| --- | --- |
+| `no_code_edits` | No source or test edits observed and no unresolved failure of uncertain origin |
+| `passed_after_edit` | Every explicitly linked change has a matching passing file, or a pass was observed with no candidates |
+| `failed_after_edit` | An unresolved post-edit failure blocks delivery |
+| `failure_unattributed` | A failed test with uncertain change attribution remains visible and needs follow-up |
+| `partial_after_edit` | Some targets passed but other changes remain unconfirmed or the edit list was truncated |
+| `unmatched_after_edit` | A command passed but no passing result can be attributed to a candidate |
+| `zero_tests_after_edit` | No usable pass and a zero-test or all-skipped summary |
+| `missing_after_edit` | Candidates exist without usable test results, including unrecognized output |
+| `untested_no_affected` | No candidates or usable passes. This alone triggers no follow-up or block |
+
+The `task.directEvidence` version remains 1. Older sessions can omit the new fields.
+
+| Field | Meaning |
+| --- | --- |
+| `editedCodeFiles`, `editedTestFiles` | Up to 50 observed paths each. Test-only edits are tracked |
+| `testTargets` | Up to 12 groups of `{source, test, relation}` with one representative per group and missing targets first |
+| `affectedTests`, `matchedTests`, `configuredTests` | Up to 12 displayed candidates, with separate, possibly overlapping subsets for Agent tool passes and trusted configured checks |
+| `discoveryIncomplete` | Search, edits or displayed results were limited. More targets may exist |
+| `failedCasesUnconfirmed` | A rerun did not establish that earlier failed cases passed, for example because of a skip or missing detail |
+| `unresolvedFailedCommands`, `lastFailedCommand` | Up to 12 outstanding command summaries and the most recent one. Suspected sensitive commands are redacted. Original records retain session permissions |
+
+The `relation` is `edited` for an edited test, `paired` for corresponding filenames, `imported` for supported relative static imports from JS and TS tests, or `suggested` for weaker path or name matches. Each change in the first three groups requires one passing target. Suggestions alone cannot confirm a target. Alternatives are optional. Counters cover tool commands after the latest explicit edit in this attempt. They exclude configured checks and do not count individual cases.
+
+Matching uses built-in shell arguments and recognizable summaries for common Node, Vitest, Jest and pytest file arguments as well as unittest and Django labels. Identity preserves case, filters and unknown options while normalizing limited literal paths, quotes and presentation flags. Package scripts, compound commands and globs remain opaque. A multi-file summary with skips cannot establish which file passed.
+
+Node TAP and spec can identify unique, non-nested cases in complete single-file reports. Known failed cases must pass again. Where identity is ambiguous, a rerun with skips cannot clear a failure. A filtered file wrapper alone counts as zero cases. Loading a file cannot confirm its cases. Native nonzero exits and tool errors override the text. Truncated or condensed output cannot confirm a pass.
+
+Only a trusted, current verification with successful protection and the same workspace digest can supply a configured match. The command must be an unfiltered single-file `node --test` invocation with complete passing case details and no skips. Scheduling a check can spare a duplicate follow-up. Only its actual result counts, and it cannot clear an Agent failure.
+
+Web checks each pass against the workspace. `workspaceDigest` binds a successful result to its observed version, including projects without `verify`. A subsequent evidence refresh can set `staleAfterPass` or `unconfirmedAfterPass` without erasing the original status or matches. Read the flags and `deliveryState` together. Older records may omit target and version metadata. Never infer it from candidate names. Workspace observations have time, byte and file limits.
+
+A trusted Direct execution can request test evidence once within its budget, separately from `verifyRetries` and Planned review repair. An unresolved failure blocks delivery. Missing, skipped, unmatched, stale or unconfirmable evidence leaves a visible gap. Users may explicitly call `POST /api/tasks/:id/recheck` on the active task for such a gap even after configured checks passed. This starts another model run, which can edit files and incur charges. Adjacent `resumeOf` attempts on the selected branch retain unresolved failures. Prior passes cannot establish freshness for this attempt. An independent task starts over.
 
 ## Behavioral receipt gate
 

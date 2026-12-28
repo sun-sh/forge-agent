@@ -57,6 +57,10 @@ node dist/pi-cli.js service stop
 
 默认 home 为 `~/.forge-agent`；`PFORGE_HOME`、`~/.pforge`、旧配置名称和会话标识保持兼容。新队列、服务记录与检查点使用版本 1 schema；不会为了升级覆盖既有模型或凭据。分叉会话保留对话和已有参考记忆，但不继承原会话的子任务、检查点和待审阅候选所有权。
 
+## 浏览器检查报告
+
+`npm run test:web` 依次构建项目、检查 Web 工作区、检查 Direct 交付卡。在 `.forge-agent/web-audit/result.json` 中，只有本次三个阶段都成功才会写入 `passed: true` 和 `stage: "complete"`。失败或中断时，`stage` 标出停留的阶段（`build`、`workspace` 或 `delivery`）。`workspace.json` 和 `delivery.json` 只记录各自的检查。排查问题时请结合命令退出码与本次运行日志。
+
 ## 升级与发布
 
 1. 停止前台或后台服务，检查队列中的未开始任务和未应用 proposal。
@@ -64,7 +68,11 @@ node dist/pi-cli.js service stop
 3. 更新源码后执行 `npm ci`、`npm run check` 和 `npm run pack:check`，再启动服务。
 4. 核对原模型、项目、历史和任务状态。回退版本前先停止队列；旧版本可能不展示新记录，不要据此删除数据。
 
-`npm run pack:check` 生成 `.forge-agent/packages/forge-agent-<version>.tgz` 和 SHA-256，检查打包文件及解包后的 CLI；`--install` 验证实际 tarball 的全新依赖安装。tarball 可通过 `npm install -g /path/to/package.tgz` 安装。普通 CI 在 Windows/Ubuntu 和 Node 22/24 检查产品与包；`release.yml` 在手动触发或 `v*` tag 时额外检查全新安装。tag 与包版本一致且两平台通过后才创建 GitHub Release。配置这个流程不等于已发布 npm registry，也不包含桌面安装器。
+`npm run pack:check` 生成 `.forge-agent/packages/forge-agent-<version>.tgz` 和 SHA-256 文件。它会解开最终安装包，检查文件清单、文档相对路径、CLI 启动和测试导入发现。运行 `npm run pack:check -- --install` 可在临时目录从该包全新安装依赖。要全局安装，请执行 `npm install -g /path/to/package.tgz`。
+
+打包脚本只修改临时副本。文档与截图保留相对路径，可离线查看。指向包外源码、测试、脚本、工作流和评测样本的链接会指向 GitHub 上当前检出提交的对应文件，需要联网。链接不包含未提交的修改。源码压缩包没有 Git 元数据时，这些位置会显示仓库路径。直接执行 `npm pack` 不包含上述链接处理和检查。
+
+普通 CI 在 Windows 和 Ubuntu 上用 Node 22、24 运行常规检查、Direct 场景和打包检查。手动触发 `release.yml` 或推送 `v*` 标签时，两平台使用 Node 24 对同一提交运行常规检查、Direct 场景和全新安装，Ubuntu 还要通过 Web 浏览器检查。只有标签与包版本一致且两平台全部通过，才会创建 GitHub Release 并附上 Ubuntu 生成的安装包和校验文件。此流程不会发布到 npm，也不提供桌面安装器。
 
 ## English
 
@@ -80,11 +88,17 @@ Writable children use detached worktrees and produce sealed proposals for explic
 
 Before upgrading, stop the gateway, inspect queued work and unapplied proposals, and privately back up the home and projects. Keep associated worktree Git metadata consistent. Update, install dependencies, run checks/package validation, restart and verify existing configuration/history. Stop the queue before downgrading; older versions may not understand new versioned records. Legacy home/config aliases remain supported and credentials are not replaced.
 
-`pack:check` validates packaged assets and the CLI, creates a tarball and SHA-256, and accepts `--install` for a clean tarball installation. Install with `npm install -g /path/to/package.tgz`. CI checks Windows/Ubuntu and Node 22/24. The tag/manual release workflow additionally checks clean installs on both platforms; only a matching version tag creates a GitHub Release. No npm registry publication or desktop installer is implied.
+`npm run pack:check` creates the tarball and a SHA-256 file under `.forge-agent/packages/`. It extracts the final archive and checks packaged assets, relative documentation paths, CLI startup and test import discovery. Run `npm run pack:check -- --install` for a clean install in a temporary directory. Install globally with `npm install -g /path/to/package.tgz`.
+
+Only the staged copy changes. Packaged documents and images keep relative paths for offline use. Links to source files, tests, scripts, workflows and evaluation fixtures outside the package open the checked-out commit on GitHub. These links require network access and omit uncommitted edits. A source archive without Git metadata displays repository paths instead. Plain `npm pack` skips these link changes and checks.
+
+CI runs regular checks, Direct scenarios and package checks on Windows and Ubuntu with Node 22 and 24. A manual or `v*` tag run of `release.yml` runs regular checks, Direct scenarios and clean installs against the same commit on both platforms with Node 24. Ubuntu also runs browser checks. A matching version tag and successful checks on both platforms are required to create a GitHub Release with the Ubuntu tarball and checksum. There is no npm registry publication or desktop installer.
 
 Service status reads retry only transient OS sharing errors with bounded backoff (six attempts). Malformed records remain explicit failures and never authorize a PID-based kill. Service metadata uses atomic replacement; Windows verification cancellation launches process-tree termination asynchronously so the host can continue publishing state.
 
 Integration test deadlines are separate from runtime limits: the dynamic MCP lifecycle case has a 60-second total budget; workspace-evidence end-to-end lifecycles allow 120 seconds for multiple bounded parent/check operations and Git/worktree setup. Their 45-second parent-run and 20-second verification waits remain unchanged. Working-mode tests keep 15 seconds for ordinary settlement and allow 30 seconds specifically for resumed implementation → verification → independent review → sealing, under a 60-second lifecycle budget; timeout diagnostics include the phase and active tools. This does not increase production task, model, transport or command limits.
+
+`npm run test:web` builds the project and checks the workspace and the Direct delivery card in sequence. Only a successful run of all three stages sets `passed: true` and `stage: "complete"` in `.forge-agent/web-audit/result.json`. A failure or interruption leaves the current stage (`build`, `workspace` or `delivery`) in the report. The separate `workspace.json` and `delivery.json` cover their own checks. Use the command exit code and the current run's logs when troubleshooting.
 
 ### Production baseline recovery
 
