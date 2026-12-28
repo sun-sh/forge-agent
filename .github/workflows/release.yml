@@ -28,7 +28,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           npm run test:web
-          node -e "if (require('./.forge-agent/web-audit/result.json').passed !== true) process.exit(1)"
+          node -e "const r = require('./.forge-agent/web-audit/result.json'); if (r.passed !== true || r.stage !== 'complete') process.exit(1)"
       - run: npm run pack:check -- --install
       - uses: actions/upload-artifact@v4
         with:

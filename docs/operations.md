@@ -57,6 +57,10 @@ node dist/pi-cli.js service stop
 
 默认 home 为 `~/.forge-agent`；`PFORGE_HOME`、`~/.pforge`、旧配置名称和会话标识保持兼容。新队列、服务记录与检查点使用版本 1 schema；不会为了升级覆盖既有模型或凭据。分叉会话保留对话和已有参考记忆，但不继承原会话的子任务、检查点和待审阅候选所有权。
 
+## 浏览器检查报告
+
+`npm run test:web` 依次构建项目、检查 Web 工作区、检查 Direct 交付卡。在 `.forge-agent/web-audit/result.json` 中，只有本次三个阶段都成功才会写入 `passed: true` 和 `stage: "complete"`。失败或中断时，`stage` 标出停留的阶段（`build`、`workspace` 或 `delivery`）。`workspace.json` 和 `delivery.json` 只记录各自的检查。排查问题时请结合命令退出码与本次运行日志。
+
 ## 升级与发布
 
 1. 停止前台或后台服务，检查队列中的未开始任务和未应用 proposal。
@@ -93,6 +97,8 @@ CI runs regular checks, Direct scenarios and package checks on Windows and Ubunt
 Service status reads retry only transient OS sharing errors with bounded backoff (six attempts). Malformed records remain explicit failures and never authorize a PID-based kill. Service metadata uses atomic replacement; Windows verification cancellation launches process-tree termination asynchronously so the host can continue publishing state.
 
 Integration test deadlines are separate from runtime limits: the dynamic MCP lifecycle case has a 60-second total budget; workspace-evidence end-to-end lifecycles allow 120 seconds for multiple bounded parent/check operations and Git/worktree setup. Their 45-second parent-run and 20-second verification waits remain unchanged. Working-mode tests keep 15 seconds for ordinary settlement and allow 30 seconds specifically for resumed implementation → verification → independent review → sealing, under a 60-second lifecycle budget; timeout diagnostics include the phase and active tools. This does not increase production task, model, transport or command limits.
+
+`npm run test:web` builds the project and checks the workspace and the Direct delivery card in sequence. Only a successful run of all three stages sets `passed: true` and `stage: "complete"` in `.forge-agent/web-audit/result.json`. A failure or interruption leaves the current stage (`build`, `workspace` or `delivery`) in the report. The separate `workspace.json` and `delivery.json` cover their own checks. Use the command exit code and the current run's logs when troubleshooting.
 
 ### Production baseline recovery
 

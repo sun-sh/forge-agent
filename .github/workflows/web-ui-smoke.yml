@@ -8,6 +8,7 @@ on:
       - 'src/web/**'
       - 'src/task/**'
       - 'src/verification/**'
+      - 'scripts/check-web-suite.mjs'
       - 'scripts/check-web-ui.mjs'
       - 'scripts/check-delivery-ui.mjs'
       - 'scripts/test-browser.mjs'
@@ -19,6 +20,7 @@ on:
       - 'src/web/**'
       - 'src/task/**'
       - 'src/verification/**'
+      - 'scripts/check-web-suite.mjs'
       - 'scripts/check-web-ui.mjs'
       - 'scripts/check-delivery-ui.mjs'
       - 'scripts/test-browser.mjs'
@@ -47,7 +49,7 @@ jobs:
           for attempt in 1 2; do
             echo "== Attempt $attempt =="
             if npm run test:web 2>&1 | tee ".forge-agent/web-audit/attempt-$attempt.log" &&
-               node -e "if (require('./.forge-agent/web-audit/result.json').passed !== true) process.exit(1)"; then
+               node -e "const r = require('./.forge-agent/web-audit/result.json'); if (r.passed !== true || r.stage !== 'complete') process.exit(1)"; then
               exit 0
             fi
             sleep 3

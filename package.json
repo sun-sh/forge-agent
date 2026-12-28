@@ -15,7 +15,7 @@
     "build": "node scripts/build.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "test:web": "npm run build && node scripts/check-web-ui.mjs && node scripts/check-delivery-ui.mjs",
+    "test:web": "node scripts/check-web-suite.mjs",
     "test:direct": "npm run build && node scripts/check-direct-delivery.mjs && node scripts/check-direct-targets.mjs",
     "eval:smoke": "npm run build && node scripts/evaluate-agent.mjs",
     "eval:agent": "npm run build && node scripts/evaluate-agent.mjs --real",

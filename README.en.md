@@ -111,6 +111,8 @@ npm run test:web
 npm run pack:check
 ```
 
+`npm run test:web` writes a summary to `.forge-agent/web-audit/result.json`. It sets `passed: true` and `stage: "complete"` only after the build, workspace and delivery card checks all pass.
+
 `npm run pack:check` creates a tarball and SHA-256 file. Packaged docs and screenshots work offline. Source links point to the checked-out Git commit. See [operations](docs/operations.md#english) for clean installation checks and release requirements.
 
 [Documentation](docs/README.md) · [Architecture](docs/architecture.md) · [Architecture deep dive in Chinese](docs/architecture-deep-dive.md) · [Earlier release v0.3.2](https://github.com/sun-sh/forge-agent/releases/tag/v0.3.2) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE)

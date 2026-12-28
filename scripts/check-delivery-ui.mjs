@@ -38,6 +38,7 @@ const edit = (newText) => ({
 const verify = [{ name: '运费模块语法', command: 'node --check shipping.cjs' }];
 const message = '修复满 99 元免运费的边界错误，再跑一遍运费测试。';
 const failures = [];
+const screenshots = [];
 
 // The temporary project is removed on exit. Keep enough context to distinguish
 // tool, verification and finalization failures without logging session content.
@@ -90,6 +91,7 @@ await withDirectFixture(async ({ execute, recheck, api, temp }) => {
     );
     const { data } = await cdp('Page.captureScreenshot', { format: 'png' });
     await writeFile(join(output, name + '.png'), Buffer.from(data, 'base64'));
+    screenshots.push(name);
   };
   const click = async (selector) => {
     const point = await evaluate(`(() => {
@@ -434,3 +436,14 @@ await withDirectFixture(async ({ execute, recheck, api, temp }) => {
     await browser.close();
   }
 });
+await writeFile(join(output, 'delivery.json'), JSON.stringify({
+  passed: true,
+  checks: [
+    'shipping preview matches Pi commands, output excerpts, Git diff and acceptance state',
+    'delivery card, changed files and execution history at desktop and narrow widths',
+    'unrelated passes and skipped failing cases keep delivery blocked',
+    'configured tests and explicit multi-file rechecks',
+    'external edits invalidate test evidence and archived sessions reject rechecks',
+  ],
+  screenshots,
+}, null, 2));
