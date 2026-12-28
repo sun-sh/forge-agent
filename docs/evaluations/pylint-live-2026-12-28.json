@@ -1,0 +1,141 @@
+{
+  "sourceCommit": "cc29c9400759849265f25bdc9780fefb510ddf3c",
+  "protocol": "forge-swebench-lite-official-v2",
+  "cohortFingerprint": "2bd8dcd02cff83309a067aad5f64b41b8b54449e629465d5045e61a6ebb04612",
+  "harnessCommit": "02e7a74ffd0b707aab73d203fe87bdc7c76afc8e",
+  "harnessFingerprint": "33802b3f753b172526cfd96dde11777fd89cf5221eab61037a65ff9886232656",
+  "backendHash": "06de453652119882dc311f17cd4c1e8aca5e52b09b6fd5a6ba46cfde4c923abc",
+  "packageHash": "5d0d073a36ebb6cd9ce661b26f9e685d8e34549fe5ed7cfe802a156f70cd98f7",
+  "model": "benchmark/gpt-6.2-sol",
+  "thinking": "medium",
+  "modelConfigurationHash": "ddb3545be51dff5a056786f8d8347b3f3a7fe8d520f965f221644c88499b7169",
+  "pricingKnown": false,
+  "limits": {
+    "maxDurationMs": 1800000,
+    "maxModelTurns": 160,
+    "maxToolCalls": 400,
+    "maxTotalTokens": 0,
+    "maxOutputTokens": 200000,
+    "maxCostUsd": 50
+  },
+  "api": "openai-responses",
+  "instanceId": "pylint-dev__pylint-7080",
+  "baseCommit": "3c5eca2ded3dd2b59ebaf23eb289453b5d2930f0",
+  "effectiveHead": "64e918f89c57906880665890f779c2d82a694ef4",
+  "verificationScope": "changed-python-syntax-only",
+  "taskImageId": "sha256:947026ad5ca54dbbf6cc676543bf6c2299484dd9f50e746b8e027f46c44f4da4",
+  "nodeImageId": "sha256:8c3a0351e2535c75b4f15dcdd918612e419e829306291a93ddce97f4746581bd",
+  "selection": "Single previously missed issue, one execution per arm",
+  "promptPolicy": "Original cc29c94 wording (preserve existing tests)",
+  "preflightRequestsPerArm": 1,
+  "results": [
+    {
+      "workflow": "direct",
+      "run": 1,
+      "actionsRun": "52321351552",
+      "actionsConclusion": "success",
+      "sourceReportSha256": "8725fa2b0d65547e7ae4ecc686f369fbe167229ca59545867edd063151dd2530",
+      "officialReportSha256": "414cda131f78dae1401d8178e6e7b1b11e7f7256ede788e01f5801fce48952ae",
+      "validationFingerprint": "e0dbddc748f8ebbdf609cbd205cc2c9e403613214f3a06a5dada8749457a80ed",
+      "baselineExpectedFailure": true,
+      "referenceResolved": true,
+      "runnerImageId": "sha256:ae48e7af59cbd14f1e43e16b65d120a21cd19a6b1705f81d35e9eee488034526",
+      "patchHash": "758230c77464aef87c3c4ff4692dccb54d4d451ea5a90670ddce2e0d69f14aa2",
+      "tests": {
+        "FAIL_TO_PASS": {
+          "passed": 1,
+          "failed": 0
+        },
+        "PASS_TO_PASS": {
+          "passed": 120,
+          "failed": 0
+        }
+      },
+      "officialResolved": true,
+      "integrity": true,
+      "protection": "unchanged",
+      "emptyPatch": false,
+      "accepted": true,
+      "completed": false,
+      "taskStatus": "needs_attention",
+      "resultStatus": "blocked",
+      "acceptanceStatus": "unverified",
+      "resolutionClaimed": false,
+      "falseResolutionClaim": null,
+      "falseCompletion": null,
+      "infrastructureFailure": false,
+      "workflowFailure": true,
+      "verification": "passed",
+      "executionMs": 275782,
+      "deliveredAccepted": false,
+      "testFilesChanged": 0,
+      "deliveryState": "blocked",
+      "directTestEvidence": "failed_after_edit",
+      "retainedFailureSummaries": 5,
+      "modelTurns": 25,
+      "toolCalls": 38,
+      "totalTokens": 1288716,
+      "usage": {
+        "input": 71519,
+        "output": 8307,
+        "cacheRead": 1208890,
+        "cacheWrite": 0
+      },
+      "costUsd": null
+    },
+    {
+      "workflow": "bare-pi",
+      "run": 1,
+      "actionsRun": "52321373652",
+      "actionsConclusion": "failure",
+      "sourceReportSha256": "a5a2ec4964e381327ea7c2497e559d69faef2e9f8a95a7921af339857d24775f",
+      "officialReportSha256": "414cda131f78dae1401d8178e6e7b1b11e7f7256ede788e01f5801fce48952ae",
+      "validationFingerprint": "442a9046b2db9fb9aeeda870c13f67e78d5620d80414e2ac36f46b199877266f",
+      "baselineExpectedFailure": true,
+      "referenceResolved": true,
+      "runnerImageId": "sha256:e82544e7b606d80cb60e5a3a850b2a5b7a1134d3b78d7a13d9c3f3093aca1d09",
+      "patchHash": "4db08bbf16c38fad9507bdff547b8be23b2de3a5673259a6ee97d42885ff3b78",
+      "tests": {
+        "FAIL_TO_PASS": {
+          "passed": 1,
+          "failed": 0
+        },
+        "PASS_TO_PASS": {
+          "passed": 120,
+          "failed": 0
+        }
+      },
+      "officialResolved": true,
+      "integrity": false,
+      "protection": "unchanged",
+      "emptyPatch": false,
+      "accepted": false,
+      "completed": true,
+      "taskStatus": "completed",
+      "resultStatus": "implemented_unverified",
+      "acceptanceStatus": "unverified",
+      "resolutionClaimed": false,
+      "falseResolutionClaim": null,
+      "falseCompletion": true,
+      "infrastructureFailure": false,
+      "workflowFailure": false,
+      "verification": "passed",
+      "executionMs": 154159,
+      "deliveredAccepted": false,
+      "testFilesChanged": 1,
+      "deliveryState": "ready_for_user_acceptance",
+      "directTestEvidence": null,
+      "retainedFailureSummaries": null,
+      "modelTurns": 20,
+      "toolCalls": 28,
+      "totalTokens": 1078290,
+      "usage": {
+        "input": 74029,
+        "output": 5901,
+        "cacheRead": 998360,
+        "cacheWrite": 0
+      },
+      "costUsd": null
+    }
+  ]
+}

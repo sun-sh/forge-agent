@@ -119,15 +119,16 @@ export function directTestView(task) {
   const first = missing[0]?.test ?? candidates[0];
   const limit = evidence?.discoveryIncomplete ? ' 搜索或显示范围有限。' : '';
   const next = first ? '请重跑 ' + first + '。' : '请针对本次改动补测。';
-  if (status === 'failure_unattributed') {
-    const failed = evidence?.lastFailedCommand;
-    return { label: '测试失败，改动归属待确认', tone: 'warning', detail: '无法确认工作区改动。请核对失败记录' + (failed && failed !== '<redacted command>' ? '并重跑 ' + failed : '。') };
-  }
-  if (status === 'failed_after_edit') {
+  if (status === 'failed_after_edit' || status === 'failure_unattributed') {
     const command = evidence?.lastFailedCommand;
-    const detail = command && command !== '<redacted command>'
-      ? '修复后重跑 ' + command
-      : '请查看执行记录，修复后重跑失败的测试。';
+    const count = evidence?.unresolvedFailedCommands?.length ?? 0;
+    const laterPass = evidence?.lastTestOutcome === 'passed' ? '后续测试通过，原失败仍待确认。' : '';
+    const detail = laterPass + (count > 1
+      ? '执行记录中' + (count >= 12 ? '至少' : '') + '有 ' + count + ' 条失败记录。请核对原环境和测试范围。'
+      : command && command.length < 300 && /^[\w ./:=,-]+$/.test(command) && !/\b(?:token|password|secret|authorization|api[-_]?key)\b/i.test(command)
+        ? '失败记录：' + command
+        : '请查看执行记录，核对原环境和失败的测试范围。');
+    if (status === 'failure_unattributed') return { label: '测试失败，改动归属待确认', tone: 'warning', detail: '无法确认工作区改动。' + detail };
     if (evidence?.failedCasesUnconfirmed) return { label: '原失败用例未确认通过', tone: 'failed', detail: '请检查跳过条件、筛选范围和用例明细。' + detail };
     return { label: evidence?.editedTestFiles?.length && !evidence.editedCodeFiles?.length ? '修改的测试未通过' : '仍有测试失败', tone: 'failed', detail };
   }

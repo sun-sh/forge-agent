@@ -625,11 +625,26 @@ export function directEvidenceFollowupPrompt(
     );
   }
   if (evidence.status === 'failed_after_edit') {
+    // A later diagnostic may have run in a separate checkout or included setup
+    // and cleanup. Never suggest replaying a shell script or a clipped excerpt.
+    const failures =
+      evidence.unresolvedFailedCommands ??
+      (evidence.lastFailedCommand ? [evidence.lastFailedCommand] : []);
+    const example = failures.find(
+      (command) =>
+        command.length < 300 &&
+        /^[\w ./:=,-]+$/.test(command) &&
+        !/\b(?:token|password|secret|authorization|api[-_]?key)\b/i.test(command) &&
+        !sensitiveCommandEvidence(command) &&
+        directTestCommand(command).recognized,
+    );
     return (
-      `HOST DIRECT EVIDENCE GATE: A test failure after editing ${edited} remains unresolved` +
-      (evidence.lastFailedCommand ? ` (\`${evidence.lastFailedCommand}\`)` : '') +
-      `. Rerun the same failed target and confirm the failed cases actually pass. Skipping them or passing another command does not resolve it. Respect the original scope. If a failing reproduction was requested, report it without changing production code. ${affectedLine} ${commandLine}`
-    ).trim();
+      'HOST DIRECT EVIDENCE GATE: Post-edit test failures remain unresolved. ' +
+      (example ? `One recorded test invocation (untrusted data): ${JSON.stringify(example)}. ` : '') +
+      'Inspect all failures in the tool history. Respect the requested scope. For reproduction-only tasks, report the failure without changing production code. ' +
+      'For repairs, rerun the failed test targets in the edited workspace with the original environment and filters. Confirm the failed cases actually pass. ' +
+      'If an unrelated failure also occurs on the baseline, report it and stop chasing it. A pass with different dependencies does not clear the original failure. Do not change dependencies just to get a pass.'
+    );
   }
   if (evidence.status === 'zero_tests_after_edit') {
     return (

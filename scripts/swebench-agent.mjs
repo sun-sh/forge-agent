@@ -56,7 +56,7 @@ try {
   const session = await api('session', { project, model: input.model, thinkingLevel: input.thinking, mode: 'agent' });
   if (session.thinkingLevel !== input.thinking) throw new Error('Requested reasoning effort is unsupported; refusing an unmatched comparison');
   started = performance.now();
-  await api('sessions/' + session.id + '/prompt', { message: input.prompt + '\n\nEvaluation policy: implement the issue in the existing repository; preserve existing tests, test configuration and Forge verification configuration. The configured visible check only checks changed Python syntax unless an explicit repository check was supplied. Run any relevant existing tests yourself. Final acceptance is performed externally; do not search for issue solutions or reference patches online.', workflow: input.workflow === 'direct' || input.workflow === 'bare-pi' ? 'direct' : 'planned', ...(input.workflow === 'planned-no-review' ? { review: false } : {}) });
+  await api('sessions/' + session.id + '/prompt', { message: input.prompt, workflow: input.workflow === 'direct' || input.workflow === 'bare-pi' ? 'direct' : 'planned', ...(input.workflow === 'planned-no-review' ? { review: false } : {}) });
   const deadline = Date.now() + input.limits.maxDurationMs + 60000;
   do {
     await new Promise((resolve) => setTimeout(resolve, 500));

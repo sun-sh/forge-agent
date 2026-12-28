@@ -57,6 +57,7 @@ This is the complete documentation map, organized by reader needs rather than ch
 每个结果只适用于报告中记录的代码、模型、协议和预算。按要回答的问题选择入口。
 
 - [评测摘要](evaluation.md) — 区分开发版工程回归、已发布版本验证和历史模型评测。
+- [Pylint 真实模型复测](evaluations/pylint-live-2026-12-28.md) — 同一提交两组各一次，解释两份官方通过的补丁为何都未完成合格交付。
 - [Web Direct 交付回归](evaluations/direct-delivery-2026-12-27.md) — 本机脚本驱动 Pi 工具，逐项比较 16 个场景下的测试与交付状态。
 - [Direct 与关闭扩展的 Forge 对照](evaluations/direct-vs-bare-pi-2026-12-24.md) — 真实模型在三个仓库上的比较，保留双方的失败记录。
 - [SWE-bench 三组比较](evaluations/swebench-ablation-2026-11-12.md) — 真实仓库任务的历史对照，结果绑定旧代码。

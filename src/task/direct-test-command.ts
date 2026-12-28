@@ -9,6 +9,7 @@ export function directTestCommand(command: string, projectRoot?: string) {
   const raw = command.trim();
   const opaque = {
     key: raw,
+    recognized: false,
     multiple: false,
     filtered: false,
     singleNodeFile: undefined,
@@ -80,6 +81,7 @@ export function directTestCommand(command: string, projectRoot?: string) {
       : undefined;
   return {
     key: JSON.stringify(kept),
+    recognized: true,
     multiple: targets.size > 1,
     singleNodeFile,
     // Presentation flags were removed above. Any other flag, filter,

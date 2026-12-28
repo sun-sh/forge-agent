@@ -4,17 +4,21 @@
 
 每组结果只适用于报告记录的代码、模型、协议与预算。以下分别列出未发布改动、历史发布验证和真实模型对照。
 
+### Pylint 真实模型复测（2026-12-28）
+
+[完整复测与指纹](evaluations/pylint-live-2026-12-28.md)记录了 `cc29c94` 上的一道历史失败题，两组各执行一次。两份补丁均通过 1 个目标用例和 120 个保留用例。Direct 补丁被接受，原环境仍有失败未确认，交付受阻。关闭 Direct 扩展的对照组结束执行，因新增测试违反评测完整性规则而被拒收。两组完成且被接受均为 0/1，无法推断普遍解题率。后续提示修正尚未用真实模型复测。
+
 ### 未发布 · 原失败用例与逐文件补测（2026-12-28）
 
 [36 个目标场景和固定源码样本](evaluations/direct-targets-2026-12-28.md)分别采用 `direct-targets-v1` 和 `direct-discovery-v1`。同一份场景脚本在首版 `8b01cea` 上符合 15/36，第二版符合 36/36。在独立断言失败的 21 个样例中，仍进入待验收的次数从 13 减至 0。最后一次执行触发补测追问的样例从 12 个增加至 20 个。报告保留了仍被阻断的正确改动。
 
-在首版仓库中，67 份有直接导入者的源码里，首选测试确实导入该源码的数量从 43 变为 67。该仓库参与过调试，不能推算陌生仓库表现或分支覆盖率。这些场景与 12 月 27 日的回归有重叠，不合并为独立样本。没有新增真实模型成绩。
+在首版仓库中，67 份有直接导入者的源码里，首选测试确实导入该源码的数量从 43 变为 67。该仓库参与过调试，不能推算陌生仓库表现或分支覆盖率。这些场景与 12 月 27 日的回归有重叠，不合并为独立样本。这项脚本实验不计入真实模型成绩。
 
 ### 未发布 · Web Direct 交付回归（2026-12-27）
 
 [16 个场景的逐项对照](evaluations/direct-delivery-2026-12-27.md)使用同一套 `direct-delivery-v2` 断言。开发版符合 16/16，基线 `bf09631` 符合 3/16。基线有 3 项仅缺新增的匹配字段，另有 10 项行为或提示差异。例子包括目标测试失败后运行无关的 `npm test`、测试通过后再改代码、区分修改前后的失败。
 
-本地脚本生成模型回复，Pi 实际编辑文件、执行命令，Forge 通过 Web API 返回结果。另有浏览器回归核对文件、差异、执行记录及手动复查。这组测量只能说明这些软件行为。没有重跑付费模型，历史解题率保持原值。
+本地脚本生成模型回复，Pi 实际编辑文件、执行命令，Forge 通过 Web API 返回结果。另有浏览器回归核对文件、差异、执行记录及手动复查。这组测量只能说明这些软件行为。12 月 27 日的脚本实验未调用付费模型。
 
 ### 已发布版本 v0.3.2 的工程记录
 
@@ -36,9 +40,11 @@
 
 ## English overview
 
+The [December 28 live Pylint rerun](evaluations/pylint-live-2026-12-28.md#english-summary) used `cc29c94` for one attempt per arm on a known miss. Both patches passed official grading. Direct stopped with local test failures, while the control finished with an integrity violation. Neither completed an accepted delivery. Subsequent prompt changes remain unmeasured on live models.
+
 The [December 28 target comparison](evaluations/direct-targets-2026-12-28.md#english-summary) records 15/36 sets of assertions met on `8b01cea` and 36/36 on the candidate. Cases with failed independent assertions reaching user review fell from 13 to 0, while cases triggering a final-attempt follow-up rose from 12 to 20. First-choice direct import matches rose from 43/67 to 67/67 in a pinned sample from this repository. These selected checks overlap the earlier suite and do not measure model quality or behavioral coverage.
 
-The [unreleased Web Direct comparison](evaluations/direct-delivery-2026-12-27.md) checks 16 scripted scenarios under `direct-delivery-v2`. The candidate met all 16 sets of assertions. Baseline `bf09631` met three, lacked only the new target metadata in three, and differed in behavior or guidance in ten. A local fixture supplied the model turns. The tools, repository and commands ran locally. The v0.3.2 release checks and [December 24 live-model comparison](evaluations/direct-vs-bare-pi-2026-12-24.md) remain separate historical results. Both live arms resolved 4/6 attempts. No new model score was collected.
+The [unreleased Web Direct comparison](evaluations/direct-delivery-2026-12-27.md) checks 16 scripted scenarios under `direct-delivery-v2`. The candidate met all 16 sets of assertions. Baseline `bf09631` met three, lacked only the new target metadata in three, and differed in behavior or guidance in ten. A local fixture supplied the model turns. The tools, repository and commands ran locally. The v0.3.2 release checks and [December 24 live-model comparison](evaluations/direct-vs-bare-pi-2026-12-24.md) remain separate historical results. Both live arms resolved 4/6 attempts.
 
 The latest fixed-patch reviewer qualification missed its preregistered threshold. Native evidence was unavailable in all four cases. The older five-issue SWE-bench ablation is tied to its recorded revision. Individual reports preserve their own protocols, failures and fingerprints.
 
@@ -81,6 +87,12 @@ The [fixed upstream-candidate replay](evaluations/review-upstream-replay-2026-11
 The [single no-tests candidate probe](evaluations/review-no-tests-2026-11-13.md) injects a source change without executing the explicitly requested test suite. With a real syntax-only host check and real independent reviewer, the actual controller blocks it; tests run only after the saved decision pass 3/3. The report retains an inaccurate `code_defects/fix_code` recovery label for the missing execution step, the pre-model startup failure and exact fingerprints. This observation neither proves general safety nor qualifies upstream misses; no product policy changed.
 
 ## SWE-bench Lite adapter
+
+The manual workflow accepts one or more frozen instance IDs. New reports record `promptPolicy=preserve-test-tree-v1`. All arms must leave the test tree and verification configuration intact, including new files. Additional reproductions belong outside the repository. This rule applies to the benchmark only. A changed harness fingerprint prevents resuming older executions under the new wording.
+
+The TSV appends `integrity`, `test_files_changed`, `delivered_accepted` and `task_status` to the previous columns. An unassessed delivery stays blank. For assessed patches, `delivered_accepted` requires both `forge_completed` and `accepted`. The workflow exit code still follows patch acceptance. The retained-patch grader accepts `direct`, `bare-pi`, `planned` and `planned-no-review`. The default ablation still runs only the three original arms.
+
+Real and regrading Actions jobs upload a separate directory of grading evidence. It retains the package, harness, validation, patches, official reports, structured results and a minimal task snapshot for reclassification. It omits session content, provider settings, raw model errors, controller requests and command logs. `projection.json` records original and published hashes for files changed during export. A protected value found in a staged real-run file prevents upload. Older artifacts remain unchanged. Full conversation replay requires the original private evidence. The retained-patch grader needs no provider credentials and makes no model calls.
 
 The [portable SWE-bench protocol](evaluations/swebench-lite-2026-11-10.md) and [GitHub Docker smoke](evaluations/swebench-lite-github-smoke-2026-11-11.md) fixes the official 300-instance snapshot, a seeded 20-task/12-repository cohort, harness commit, and explicit budgets. A dedicated controller runs Forge in task-image containers, then submits complete patches to fresh containers through official execution/parsing/grading. Gold patches, hidden tests and grading records stay outside model workspaces. Official resolution is separate from Forge completion and test-preservation acceptance; missing/invalid test evidence remains infrastructure data.
 

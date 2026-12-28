@@ -8,7 +8,7 @@ import { dirname, join, resolve, relative, isAbsolute } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { z } from 'zod';
 import { tmpdir } from 'node:os';
-import { parseDataset, makeManifest, loadBundle, validateCohort, gradeObservation, summarize, sha256, assertResumeIdentity, canReuseExecution, retainedExecutionFailure, PROTOCOL, HARNESS_COMMIT } from './swebench-protocol.mjs';
+import { parseDataset, makeManifest, loadBundle, validateCohort, gradeObservation, summarize, sha256, assertResumeIdentity, canReuseExecution, retainedExecutionFailure, evaluationPrompt, PROMPT_POLICY, PROTOCOL, HARNESS_COMMIT, HARNESS_SOURCES } from './swebench-protocol.mjs';
 import { evaluationSchedule } from './evaluation-protocol.mjs';
 import { startSmokeModel } from './swebench-smoke-model.mjs';
 const execute = promisify(execFile), args = process.argv.slice(2), command = args[0];
@@ -41,7 +41,6 @@ async function callBackend(action, input, output, { allowNotReady = false } = {}
   if (status.code !== 0 && !allowNotReady) throw new Error(result.error || result.errors?.join('; ') || 'SWE-bench backend failed');
   return result;
 }
-const HARNESS_SOURCES = ["scripts/swebench-lite.mjs","scripts/swebench-protocol.mjs","scripts/swebench-backend.py","scripts/swebench-agent.mjs","scripts/swebench-provider-preflight.mjs","scripts/evaluation-protocol.mjs","evals/swebench-lite/harness-requirements.txt","scripts/download-swebench-lite.py","scripts/swebench-smoke-model.mjs"];
 async function recordCode(output) {
   const sources = HARNESS_SOURCES;
   const hash = createHash('sha256'); await mkdir(join(output, 'harness'), { recursive: true });
@@ -87,14 +86,16 @@ async function buildPackage(output) {
   const [metadata] = JSON.parse(packed.stdout), path = join(output, metadata.filename);
   return { path, sha256: sha256(await readFile(path)) };
 }
+const ablationArms = ['direct', 'planned', 'planned-no-review'];
+const supportedArms = new Set([...ablationArms, 'bare-pi']);
 async function runEvaluation() {
   trust();
   if (!option('--model')?.includes('/') || !option('--validation') || !option('--budget')) throw new Error('evaluate requires --model provider/model --validation path --budget path');
   const bundle = await loadBundle(resolve(option('--bundle', '.forge-agent/swebench-lite-20')));
   const validation = JSON.parse(await readFile(resolve(option('--validation')), 'utf8'));
   const valid = validateCohort(validation, bundle.manifest, backendHash);
-  const workflow = option('--workflow', 'ablation'), workflows = workflow === 'ablation' ? ['direct', 'planned', 'planned-no-review'] : [workflow];
-  if (workflows.some((flow) => !['direct', 'bare-pi', 'planned', 'planned-no-review'].includes(flow))) throw new Error('Unknown workflow');
+  const workflow = option('--workflow', 'ablation'), workflows = workflow === 'ablation' ? ablationArms : [workflow];
+  if (workflows.some((flow) => !supportedArms.has(flow))) throw new Error('Unknown workflow');
   const thinking = z.enum(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']).parse(option('--thinking', 'medium'));
   const rawLimits = JSON.parse(await readFile(resolve(option('--budget')), 'utf8'));
   const schedule = evaluationSchedule(bundle.manifest.tasks, workflows, integer('--repeat', 1, 1, 5));
@@ -102,7 +103,7 @@ async function runEvaluation() {
   const previousReport = resumeRoot ? JSON.parse(await readFile(join(resumeRoot, 'report.json'), 'utf8')) : null;
   const output = await createOutput('.forge-agent/swebench-runs/' + stamp());
   const harnessFingerprint = await recordCode(output);
-  const report = { executionClassificationVersion: 1, protocol: PROTOCOL, cohortFingerprint: bundle.manifest.fingerprint, harnessCommit: HARNESS_COMMIT, harnessFingerprint, backendHash, model: option('--model'), thinking, limits: rawLimits,
+  const report = { executionClassificationVersion: 1, protocol: PROTOCOL, promptPolicy: PROMPT_POLICY, cohortFingerprint: bundle.manifest.fingerprint, harnessCommit: HARNESS_COMMIT, harnessFingerprint, backendHash, model: option('--model'), thinking, limits: rawLimits,
     validationFingerprint: sha256(JSON.stringify(validation)), startedAt: new Date().toISOString(), expectedExecutions: schedule.length, validation: { valid: validation.valid, total: validation.total, harness: validation.harness }, workflows,
     schedule: schedule.map((item) => ({ instanceId: item.task.instanceId, workflow: item.workflow, run: item.run, position: item.position })),
     results: [], note: 'Subset ablation using official grading on fresh containers, restricted privileges and test preservation. No full-Lite or competitor claim. Visible checks default to changed-Python syntax, not hidden tests. Network access exists for model/package traffic; solution lookup is prohibited by instruction, not an egress filter.' };
@@ -165,7 +166,7 @@ async function runEvaluation() {
       console.log('START ' + runKey);
       try {
         const record = bundle.records.find((row) => row.instance_id === key);
-        const agent = await callBackend('agent', { executionId: 'forge-' + randomUUID(), instanceId: key, baseCommit: record.base_commit, environmentSetupCommit: record.environment_setup_commit, prompt: record.problem_statement,
+        const agent = await callBackend('agent', { executionId: 'forge-' + randomUUID(), instanceId: key, baseCommit: record.base_commit, environmentSetupCommit: record.environment_setup_commit, prompt: evaluationPrompt(record.problem_statement),
           model: report.model, thinking, workflow: entry.workflow, limits, visibleCommand: option('--verify-command', null),
           package: packed.path, packageHash: packed.sha256, agentScript, agentHash, nodeImageId: node.imageId, nodeImageRef: node.imageRef, imageId: previous.imageId, imageRef: record.image, configHome: credentialHome, output: executionRoot }, join(executionRoot, 'controller'));
         Object.assign(result, agent);
@@ -177,7 +178,7 @@ async function runEvaluation() {
           result.error ??= failure.reason;
           Object.assign(result, { infrastructureFailure: true, officialResolved: null, accepted: false, falseCompletion: null, reason: result.error });
           report.results.push(result); await save(join(executionRoot, 'execution.json'), result); await persist();
-          console.log('INFRA ' + runKey + ' · ' + result.error);
+          console.log('INFRA ' + runKey);
           continue;
         }
         const bytes = await readFile(join(executionRoot, 'prediction.patch'));
@@ -209,7 +210,7 @@ async function regradeRetained() {
   if (sha256(JSON.stringify(validation)) !== previous.validationFingerprint) throw new Error('Retained validation fingerprint mismatch');
   const valid = validateCohort(validation, bundle.manifest, backendHash);
   const seen = new Set(), rowKey = (row) => {
-    if (!bundle.manifest.tasks.some((task) => task.instanceId === row.instanceId) || !['direct', 'planned', 'planned-no-review'].includes(row.workflow) || !Number.isInteger(row.run) || row.run < 1 || row.run > 5) throw new Error('Invalid retained schedule entry');
+    if (!bundle.manifest.tasks.some((task) => task.instanceId === row.instanceId) || !supportedArms.has(row.workflow) || !Number.isInteger(row.run) || row.run < 1 || row.run > 5) throw new Error('Invalid retained schedule entry');
     return row.instanceId + '.' + row.workflow + '.r' + row.run;
   };
   if (previous.expectedExecutions !== previous.schedule?.length) throw new Error('Invalid retained schedule');
@@ -308,7 +309,7 @@ async function runSmoke() {
     const executionRoot = join(output, 'execution'); await mkdir(executionRoot);
     const agentScript = join(repo, 'scripts/swebench-agent.mjs');
     const agent = await callBackend('agent', { executionId: 'forge-smoke-' + randomUUID(), instanceId: record.instance_id, baseCommit: record.base_commit, environmentSetupCommit: record.environment_setup_commit,
-      prompt: 'Integration fixture only: create forge-smoke.txt containing the fixture marker. Do not modify source code or tests. Do not claim the benchmark issue was repaired.',
+      prompt: evaluationPrompt('Integration fixture only: create forge-smoke.txt containing the fixture marker. Do not modify source code or tests. Do not claim the benchmark issue was repaired.'),
       model: 'swebench-fixture/fixture', thinking: 'off', workflow: 'direct', visibleCommand: null,
       limits: { maxDurationMs: 120000, maxModelTurns: 8, maxToolCalls: 12, maxTotalTokens: 0, maxOutputTokens: 4000, maxCostUsd: 1 },
       package: packed.path, packageHash: packed.sha256, agentScript, agentHash: sha256(await readFile(agentScript)), nodeImageId: node.imageId, nodeImageRef: node.imageRef,

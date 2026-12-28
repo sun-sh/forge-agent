@@ -4,7 +4,9 @@ import { mkdtemp, readFile, writeFile, rm, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
-import { parseDataset, makeManifest, selectCohort, loadBundle, sha256, validateCohort, gradeObservation, summarize, assertResumeIdentity, canReuseExecution, retainedExecutionFailure, PROTOCOL, HARNESS_COMMIT } from '../scripts/swebench-protocol.mjs';
+import { parse as parseYaml } from 'yaml';
+import { gradingSnapshot, stageEvidence } from '../scripts/swebench-artifact.mjs';
+import { parseDataset, makeManifest, selectCohort, loadBundle, sha256, validateCohort, gradeObservation, summarize, assertResumeIdentity, canReuseExecution, retainedExecutionFailure, evaluationPrompt, resolutionTable, PROTOCOL, HARNESS_COMMIT } from '../scripts/swebench-protocol.mjs';
 const execute = promisify(execFile), roots = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
 const fixture = (n = 1, repo = 'owner/repo') => ({ instance_id: repo.replace('/', '__') + '-' + n, repo, base_commit: 'a'.repeat(40), version: '1.0',
@@ -19,6 +21,39 @@ async function bundle(records = [fixture()]) {
   return { path, manifest, raw };
 }
 describe('SWE-bench frozen protocol and official outcome boundaries', () => {
+  it('tells both arms that adding tests also invalidates a patch and keeps hidden records private', () => {
+    const row = fixture();
+    const prompt = evaluationPrompt(row.problem_statement);
+    expect(prompt.startsWith(row.problem_statement)).toBe(true);
+    expect(prompt).toContain('Do not add, edit, rename or delete test files');
+    expect(prompt).toContain('Run relevant existing tests');
+    expect(prompt).toContain('outside the repository');
+    expect(prompt).toContain('changed Python syntax');
+    for (const hidden of [row.patch, row.test_patch, row.eval_script, ...row.FAIL_TO_PASS]) expect(prompt).not.toContain(hidden);
+  });
+  it('separates official success, test changes and delivered acceptance in the exported table', () => {
+    const cases = [
+      { workflow: 'direct', completed: false, integrity: true, testChanges: [], taskStatus: 'needs_attention' },
+      { workflow: 'bare-pi', completed: true, integrity: false, testChanges: ['tests/private.py'], taskStatus: 'completed' },
+      { workflow: 'direct', completed: true, integrity: true, testChanges: [], taskStatus: 'completed' },
+    ];
+    const rows = cases.map((row) => ({ ...row, ...gradeObservation({ ...row, official: { valid: true, resolved: true }, emptyPatch: false }) }));
+    rows.push({ workflow: 'direct', infrastructureFailure: true, error: 'private diagnostic' });
+    const table = resolutionTable(rows);
+    expect(table).not.toContain('private');
+    const [fields, ...lines] = table.trimEnd().split('\n').map(line => line.split('\t'));
+    const values = name => lines.map(line => line[fields.indexOf(name)] ?? '');
+    expect(values('official_resolved')).toEqual(['true', 'true', 'true', '']);
+    expect(values('accepted')).toEqual(['true', 'false', 'true', '']);
+    expect(values('integrity')).toEqual(['true', 'false', 'true', '']);
+    expect(values('test_files_changed')).toEqual(['0', '1', '0', '']);
+    expect(values('forge_completed')).toEqual(['false', 'true', 'true', '']);
+    expect(values('delivered_accepted')).toEqual(['false', 'false', 'true', '']);
+    expect(summarize(rows, ['direct', 'bare-pi'])).toMatchObject({
+      direct: { resolvedNotCompleted: 1, deliveredAccepted: 1, infrastructureFailures: 1 },
+      'bare-pi': { integrityViolations: 1, deliveredAccepted: 0, falseCompletions: 1 },
+    });
+  });
   it('accepts actual owner__repo IDs and JSON-array strings without including answers in the public manifest', () => {
     const row = fixture(); row.FAIL_TO_PASS = JSON.stringify(row.FAIL_TO_PASS);
     const raw = JSON.stringify([row]), records = parseDataset(raw), manifest = makeManifest(records, raw, { count: 1 });
@@ -124,7 +159,7 @@ describe('retained patch regrading admission', () => {
     expect(await readFile(join(source, 'report.json'), 'utf8')).toBe(original);
     await expect(readFile(join(output, 'report.json'))).rejects.toMatchObject({ code: 'ENOENT' });
   });
-  it('rejects output inside a fingerprint-valid source before creating or overwriting artifacts', async () => {
+  it.each(['direct', 'bare-pi', 'planned', 'planned-no-review', 'unknown'])('validates the %s arm before enforcing immutable regrade output', async (workflow) => {
     const f = await bundle(), source = join(f.path, 'original'); await mkdir(join(source, 'harness'), { recursive: true });
     const backendHash = sha256(await readFile(new URL('../scripts/swebench-backend.py', import.meta.url)));
     const validRow = { instanceId: f.manifest.tasks[0].instanceId, valid: true, imageId: 'sha256:' + 'b'.repeat(64), baseline: { valid: true, resolved: false, baselineExpectedFailure: true }, reference: { valid: true, resolved: true } };
@@ -133,10 +168,12 @@ describe('retained patch regrading admission', () => {
     const sourceFiles = ['scripts/swebench-lite.mjs', 'scripts/swebench-protocol.mjs', 'scripts/swebench-backend.py', 'scripts/swebench-agent.mjs', 'scripts/swebench-provider-preflight.mjs', 'scripts/evaluation-protocol.mjs', 'evals/swebench-lite/harness-requirements.txt', 'scripts/download-swebench-lite.py', 'scripts/swebench-smoke-model.mjs'];
     let combined = '';
     for (const file of sourceFiles) { await writeFile(join(source, 'harness', file.replaceAll('/', '__')), 'retained source'); combined += file + 'retained source'; }
-    const report = { protocol: PROTOCOL, cohortFingerprint: f.manifest.fingerprint, backendHash, validationFingerprint: sha256(JSON.stringify(validation)), harnessFingerprint: sha256(combined), expectedExecutions: 1, schedule: [{ instanceId: validRow.instanceId, workflow: 'planned', run: 1 }], results: [] };
+    const entry = { instanceId: validRow.instanceId, workflow, run: 1 };
+    const report = { protocol: PROTOCOL, cohortFingerprint: f.manifest.fingerprint, backendHash, validationFingerprint: sha256(JSON.stringify(validation)), harnessFingerprint: sha256(combined), expectedExecutions: 1, workflows: [workflow], schedule: [entry], results: [entry] };
     const original = JSON.stringify(report); await writeFile(join(source, 'report.json'), original);
     const output = join(source, 'nested');
-    await expect(execute(process.execPath, ['scripts/swebench-lite.mjs', 'regrade', '--source-run', source, '--bundle', f.path, '--validation', validationPath, '--trust-suite', '--output', output], { windowsHide: true })).rejects.toMatchObject({ code: 1, stderr: expect.stringContaining('outside the immutable source') });
+    const reason = workflow === 'unknown' ? 'Invalid retained schedule entry' : 'outside the immutable source';
+    await expect(execute(process.execPath, ['scripts/swebench-lite.mjs', 'regrade', '--source-run', source, '--bundle', f.path, '--validation', validationPath, '--trust-suite', '--output', output], { windowsHide: true })).rejects.toMatchObject({ code: 1, stderr: expect.stringContaining(reason) });
     expect(await readFile(join(source, 'report.json'), 'utf8')).toBe(original);
     await expect(readFile(join(output, 'source-report.json'))).rejects.toMatchObject({ code: 'ENOENT' });
   });
@@ -160,6 +197,97 @@ describe('SWE-bench resumption identity', () => {
 describe('retained SWE-bench workflow classification', () => {
   const startedAt = '2026-11-12T08:00:00.000Z';
   const snapshot = (status, extra = {}) => ({ running: false, task: { status, startedAt, finalization: 'succeeded', ...extra } });
+  it.each(['real', 'regrade'])('uploads only a successful %s export, including after a failed evaluation', async mode => {
+    const path = new URL('../.github/workflows/swebench-' + mode + '.yml', import.meta.url);
+    const workflow = parseYaml(await readFile(path, 'utf8'));
+    const { steps, env } = Object.values(workflow.jobs)[0];
+    expect(env).not.toHaveProperty('BENCHMARK_API_KEY');
+    expect(env).not.toHaveProperty('BENCHMARK_BASE_URL');
+    const exporter = steps.find(step => step.id === 'evidence');
+    expect(exporter.run).toBe('node scripts/swebench-artifact.mjs ' + mode);
+    expect(exporter.if).toContain('always()');
+    const uploads = steps.filter(step => step.uses?.startsWith('actions/upload-artifact@'));
+    expect(uploads).toHaveLength(1);
+    expect(steps.indexOf(uploads[0])).toBeGreaterThan(steps.indexOf(exporter));
+    expect(uploads[0].if).toBe("always() && steps.evidence.outcome == 'success'");
+    expect(uploads[0].with).toMatchObject({ path: '.forge-agent/swebench-artifact', 'retention-days': 14 });
+    if (mode === 'regrade') expect(JSON.stringify(workflow)).not.toContain('secrets.FORGE_BENCHMARK');
+    else {
+      expect(exporter.env.BENCHMARK_API_KEY).toContain('secrets.FORGE_BENCHMARK_API_KEY');
+      expect(exporter.env.BENCHMARK_BASE_URL).toContain('secrets.FORGE_BENCHMARK_BASE_URL');
+    }
+  });
+  it('keeps regrading signals without copying messages, model settings or diagnostics', () => {
+    const gate = { purpose: 'review_gate', status: 'failed', startedAt, error: 'private' };
+    for (const original of [
+      null, { running: true }, snapshot('completed'), snapshot('needs_attention', { error: 'private' }),
+      snapshot('failed', { verification: { status: 'failed', output: 'private' } }),
+      snapshot('completed', { finalization: 'failed' }),
+      { ...snapshot('completed'), error: 'private' },
+      { ...snapshot('failed'), messages: [{ role: 'assistant', stopReason: 'error', content: 'private' }] },
+      { ...snapshot('failed'), subagents: [{ ...gate, errorCode: 'invalid_review' }] },
+      { ...snapshot('failed'), subagents: [{ ...gate, budget: { exceededReason: 'private' } }] },
+      { ...snapshot('failed'), subagents: [{ ...gate, startedAt: '2026-01-01', errorCode: 'invalid_review' }] },
+    ]) {
+      const projected = JSON.parse(JSON.stringify(gradingSnapshot(original)));
+      expect(JSON.stringify(projected)).not.toContain('private');
+      const classify = data => {
+        const { taskError, ...result } = retainedExecutionFailure(data);
+        return { ...result, hasError: Boolean(taskError) };
+      };
+      expect(classify(projected)).toEqual(classify(original));
+    }
+  });
+  it.each(['real', 'regrade'])('stages only grading files in %s mode without modifying source evidence', async mode => {
+    const path = await root();
+    const validation = mode === 'real' ? 'swebench-real-validation' : 'regrade-source/swebench-real-validation';
+    const run = mode === 'real' ? 'swebench-real-run' : 'swebench-regraded';
+    const dir = join(run, 'executions', 'owner__repo-1.bare-pi.r1');
+    await mkdir(join(path, validation), { recursive: true });
+    await mkdir(join(path, dir, 'controller'), { recursive: true });
+    await mkdir(join(path, run, 'harness'));
+    const original = JSON.stringify({
+      ...snapshot('completed'), entries: ['private'], model: { providerBaseUrl: 'https://private.invalid' },
+      messages: [{ role: 'user', content: 'private prompt' }], sessionFile: 'private file',
+    });
+    const write = (file, text) => writeFile(join(path, file), text);
+    await write(join(validation, 'cohort-validation.json'), '{ "valid": 1 }');
+    await write(join(run, 'report.json'), JSON.stringify({
+      taskError: 'private', sessionFile: 'private', messages: ['private'], providerBaseUrl: 'private',
+      results: [{ reason: 'completion_gate', accepted: false, diagnostic: 'private', reusedFrom: 'private' }],
+    }));
+    await write(join(run, 'harness', 'scripts__swebench-agent.mjs'), 'original harness');
+    await write(join(run, 'harness', 'models.json'), 'private configuration');
+    await write(join(dir, 'controller', 'request.json'), 'private request');
+    await write(join(dir, 'agent.log'), 'private log');
+    await write(join(dir, 'prediction.patch'), 'patch bytes\n');
+    await write(join(dir, 'snapshot.json'), original);
+    const staged = await stageEvidence(path, mode, ['private']);
+    const read = (...parts) => readFile(join(staged, ...parts), 'utf8');
+    expect(await read(dir, 'prediction.patch')).toBe('patch bytes\n');
+    expect(await read(run, 'harness', 'scripts__swebench-agent.mjs')).toBe('original harness');
+    await expect(read(run, 'harness', 'models.json')).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await read(validation, 'cohort-validation.json')).toBe('{ "valid": 1 }');
+    expect(JSON.parse(await read(dir, 'snapshot.json'))).toEqual(JSON.parse(JSON.stringify(gradingSnapshot(JSON.parse(original)))));
+    expect(JSON.parse(await read('projection.json')).projected).toContainEqual({
+      path: [...dir.split(/[\\/]/), 'snapshot.json'].join('/'), originalSha256: sha256(original),
+      publishedSha256: sha256(await read(dir, 'snapshot.json')),
+    });
+    expect(JSON.parse(await read(run, 'report.json'))).toMatchObject({ results: [{ reason: 'completion_gate', accepted: false }] });
+    await expect(read(dir, 'agent.log')).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(read(dir, 'controller', 'request.json')).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await readFile(join(path, dir, 'snapshot.json'), 'utf8')).toBe(original);
+    await expect(stageEvidence(path, mode)).rejects.toMatchObject({ code: 'EEXIST' });
+  });
+  it('blocks the upload if an immutable patch contains a protected value', async () => {
+    const path = await root();
+    const dir = join(path, 'swebench-real-run', 'executions', 'owner__repo-1.direct.r1');
+    await mkdir(dir, { recursive: true });
+    await mkdir(join(path, 'swebench-real-validation'));
+    await writeFile(join(path, 'swebench-real-validation', 'cohort-validation.json'), '{}');
+    await writeFile(join(dir, 'prediction.patch'), 'private fixture');
+    await expect(stageEvidence(path, 'real', ['private fixture'])).rejects.toThrow('Refusing to publish');
+  });
   it('scores host gate, budget and verification failures as workflow outcomes', () => {
     for (const [status, kind] of [['needs_attention', 'completion_gate'], ['budget_exceeded', 'task_budget'], ['aborted', 'interrupted'], ['interrupted', 'interrupted']]) {
       expect(retainedExecutionFailure(snapshot(status, { error: 'Task did not finish' }), { legacyError: 'Task did not finish' })).toMatchObject({ infrastructureFailure: false, workflowFailure: true, failureKind: kind });

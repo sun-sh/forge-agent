@@ -7,6 +7,24 @@ export const HARNESS_COMMIT = '02e7a74ffd0b707aab73d203fe87bdc7c76afc8e';
 export const DATASET_REVISION = 'b0dde1093fe417d83b7184254edf8199c1f0dff5';
 export const DATASET_NAME = 'SWE-bench/SWE-bench_Lite';
 export const PROTOCOL = 'forge-swebench-lite-official-v2';
+export const PROMPT_POLICY = 'preserve-test-tree-v1';
+// This order also defines the fingerprint of retained v2 runs.
+export const HARNESS_SOURCES = [
+  'scripts/swebench-lite.mjs', 'scripts/swebench-protocol.mjs', 'scripts/swebench-backend.py',
+  'scripts/swebench-agent.mjs', 'scripts/swebench-provider-preflight.mjs', 'scripts/evaluation-protocol.mjs',
+  'evals/swebench-lite/harness-requirements.txt', 'scripts/download-swebench-lite.py', 'scripts/swebench-smoke-model.mjs',
+];
+
+// Send only the public issue and the policy. The collector rejects new test
+// paths too, even when every previously tracked test is still unchanged.
+export function evaluationPrompt(issue) {
+  return issue + '\n\nEvaluation policy: implement the issue in the existing repository. ' +
+    'Do not add, edit, rename or delete test files, files under test directories, test configuration or Forge verification configuration. ' +
+    'Run relevant existing tests. Use a temporary directory outside the repository for any extra reproductions. ' +
+    'The configured visible check only checks changed Python syntax unless an explicit repository check was supplied. ' +
+    'Final acceptance is performed externally. Do not search for issue solutions or reference patches online.';
+}
+
 export const sha256 = (value) => createHash('sha256').update(value).digest('hex');
 const id = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,119}$/);
 const testIds = z.preprocess((value) => typeof value === 'string' ? JSON.parse(value) : value, z.array(z.string().min(1)).max(10000));
@@ -116,6 +134,21 @@ export function gradeObservation({ official, completed, integrity, emptyPatch, p
       falseResolutionClaim: resolutionClaimed && assessed ? unacceptable : null } : {})
   };
 }
+
+// Keep the original columns stable. Never dump commands, test paths or errors.
+export function resolutionTable(results) {
+  const header = ['instance_id', 'workflow', 'run', 'official_resolved', 'execution_finished', 'result_status', 'acceptance_status', 'resolution_claimed', 'forge_completed', 'accepted', 'false_completion', 'false_resolution_claim', 'infrastructure_failure',
+    'integrity', 'test_files_changed', 'delivered_accepted', 'task_status'];
+  const rows = results.map((row) => [
+    row.instanceId, row.workflow, row.run, row.officialResolved, row.executionFinished, row.resultStatus, row.acceptanceStatus, row.resolutionClaimed, row.completed, row.accepted, row.falseCompletion, row.falseResolutionClaim, row.infrastructureFailure,
+    row.integrity, row.testChanges?.length,
+    row.infrastructureFailure || row.skipped || typeof row.officialResolved !== 'boolean'
+      ? null : row.completed === true && row.accepted === true,
+    row.taskStatus,
+  ]);
+  return [header, ...rows].map((fields) => fields.join('\t')).join('\n') + '\n';
+}
+
 export function summarize(results, workflows) {
   return Object.fromEntries(workflows.map((workflow) => {
     const rows = results.filter((row) => row.workflow === workflow), evaluated = rows.filter((row) => !row.skipped && !row.infrastructureFailure);

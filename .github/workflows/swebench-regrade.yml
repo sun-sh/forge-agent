@@ -56,13 +56,15 @@ jobs:
             --validation .forge-agent/regrade-source/swebench-real-validation/cohort-validation.json \
             --trust-suite \
             --output .forge-agent/swebench-regraded
+      - name: Prepare grading evidence without private sessions
+        id: evidence
+        if: always() && hashFiles('.forge-agent/regrade-source/swebench-real-validation/cohort-validation.json') != ''
+        run: node scripts/swebench-artifact.mjs regrade
       - name: Upload separate regrading evidence
-        if: always()
+        if: always() && steps.evidence.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: swebench-regrade-evidence-${{ github.run_id }}
-          path: |
-            .forge-agent/swebench-regraded
-            .forge-agent/regrade-source/swebench-real-validation
-          if-no-files-found: warn
+          path: .forge-agent/swebench-artifact
+          if-no-files-found: error
           retention-days: 14

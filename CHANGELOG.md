@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Record the [Pylint rerun](docs/evaluations/pylint-live-2026-12-28.md) on `cc29c94`. Both patches passed official grading. Neither arm completed an accepted delivery. Retain both outcomes and unknown pricing.
+- Focus Direct follow-ups on the original failing tests and environment. Keep unresolved failures visible after later passes. Omit clipped and compound commands from retry guidance.
+- Tell SWE-bench agents that adding tests also violates the evaluation rule. Export integrity and completed acceptance separately, admit retained `bare-pi` runs for regrading and limit Actions artifacts to grading evidence without full sessions.
 - Install Chinese fonts in Ubuntu browser and release jobs. Check a sample of rendered Chinese characters before capturing screenshots so repeated missing-glyph boxes fail the Web check.
 - Write a passing Web smoke report only after the build, workspace and Direct delivery checks all succeed. Record the active stage on failure and reject reports left over from earlier attempts.
 - Show a [read-only shipping example](docs/assets/delivery-example.png) and a direct link to the provider form when no model is available in a new Web chat. Preserve unsent text and attachments through setup, ignore late settings reads after closing the drawer and check the recorded example against Pi tool output in browser tests.

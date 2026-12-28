@@ -62,7 +62,7 @@ forge-agent web
 
 | 页面提示 | 可以判断什么 | 接下来可以做什么 |
 | --- | --- | --- |
-| 仍有测试失败、修改的测试未通过 | 修改代码或测试后有失败尚未解除 | 查看输出，按原目标和筛选条件复测 |
+| 仍有测试失败、修改的测试未通过 | 后续即使有通过记录，原失败也可能尚未解除 | 查看执行记录，核对原环境、测试目标和筛选条件后复测 |
 | 原失败用例未确认通过 | 复测可能跳过了原来失败的用例 | 检查跳过条件，确认原用例实际通过 |
 | 部分改动待补测 | 例如运费和税金都改了，只验证了运费 | 按卡片列出的文件补测税金，或点「让 Agent 复查」 |
 | 测试失败，改动归属待确认 | 观察到失败，但工作区基线不足以判断来源 | 对照执行记录和改动，复测失败目标 |
@@ -101,7 +101,8 @@ Forge 按改动文件查找同名配对测试，也能识别部分 JS / TS 测�
 ## 证据与开发
 
 - [交付回归](docs/evaluations/direct-delivery-2026-12-27.md)与[目标复测对照](docs/evaluations/direct-targets-2026-12-28.md)覆盖失败保留、跳过原用例、跨模块补测与修改后失效。预设回复只用于检验软件行为，不能衡量模型解题率。
-- [2026 年 12 月 24 日真实模型对照](docs/evaluations/direct-vs-bare-pi-2026-12-24.md)在 3 个仓库各重复 2 次。优化后的 Direct（`a3a66a6`）与关闭 Direct 扩展的 Forge 对照组（`063fe73`）各通过 **4/6**，各有 2 次结束但未解决。两组都使用 Forge 宿主。本次改动没有重跑付费模型。
+- [2026 年 12 月 28 日 Pylint 真实模型复测](docs/evaluations/pylint-live-2026-12-28.md)在 `cc29c94` 上两组各跑 1 次。两份补丁均通过官方测试。Direct 仍有本地测试失败待确认，对照组因新增测试被评测拒收。两组完成且被接受的交付均为 **0/1**。后续提示调整只做了离线验证。
+- [2026 年 12 月 24 日真实模型对照](docs/evaluations/direct-vs-bare-pi-2026-12-24.md)在 3 个仓库各重复 2 次。优化后的 Direct（`a3a66a6`）与关闭 Direct 扩展的 Forge 对照组（`063fe73`）各通过 **4/6**，各有 2 次结束但未解决。两组都使用 Forge 宿主。
 - 其他历史记录包括[三组基线](docs/evaluations/swebench-ablation-2026-12-23.md)、[相同题集复测](docs/evaluations/swebench-ablation-2026-12-24.md)、[逐题失败分析](docs/evaluations/failure-attribution-2026-12-24.md)和[早期五题对照](docs/evaluations/swebench-ablation-2026-11-12.md)。[真实模型工作流](.github/workflows/swebench-real.yml)需要服务凭据，[补判工作流](.github/workflows/swebench-regrade.yml)使用保留的补丁。
 
 ```bash

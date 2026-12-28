@@ -73,6 +73,8 @@ Web 会用工作区摘要逐条核对本轮通过的测试。`workspaceDigest` �
 
 可信项目中，Direct 每次执行最多触发一次测试补充提示，受当前预算约束。它与配置验证的 `verifyRetries` 和 Planned 审阅补证分别计数。提示后仍失败会阻断交付，缺失、零测试、未匹配、过期或无法确认的结果会留下证据缺口。用户可在当前活动会话显式调用 `POST /api/tasks/:id/recheck`，包括有此缺口但配置检查已通过的任务。它启动新的模型执行，可能修改文件、产生费用。仅沿同一分支相邻的 `resumeOf` 记录保留待复测失败，历史通过结果不会自动算作本轮通过。独立新任务重新开始。
 
+若失败后又有测试通过，交付卡仍提示核对原失败。多条失败记录按保留的摘要计数，达到上限时显示“至少 12 条”。补测提示优先引用保留记录中最早能识别的简短独立测试命令。敏感、复合或可能截断的记录不能直接作为复测建议。需核对原工作区、依赖和筛选条件。无关的基线失败应单独说明，临时环境里的通过不会自动解除原失败。提示不能证明两次运行环境相同。
+
 ### 审阅补证与恢复
 
 `reviewStop` 的 `missing_execution` / `run_required_tests` 仅表示审阅明确标注了缺少必需测试或检查执行，`issueCount=0`；界面要求运行原始任务所需检查并保留实际输出。宿主通过可选 `review.evidenceIssues` 保存归一化时的种类与原文，恢复后仍可区分补执行与修代码。混合具体缺陷继续使用 `code_defects` / `fix_code`；无类型旧记录不根据措辞补造种类。此处只细分停止原因和恢复动作，不改变 `result.status`、`modelReview`、`acceptance` 或 `resolutionClaimed` 的定义，也不添加调用或预算。
@@ -153,6 +155,8 @@ Only a trusted, current verification with successful protection and the same wor
 Web checks each pass against the workspace. `workspaceDigest` binds a successful result to its observed version, including projects without `verify`. A subsequent evidence refresh can set `staleAfterPass` or `unconfirmedAfterPass` without erasing the original status or matches. Read the flags and `deliveryState` together. Older records may omit target and version metadata. Never infer it from candidate names. Workspace observations have time, byte and file limits.
 
 A trusted Direct execution can request test evidence once within its budget, separately from `verifyRetries` and Planned review repair. An unresolved failure blocks delivery. Missing, skipped, unmatched, stale or unconfirmable evidence leaves a visible gap. Users may explicitly call `POST /api/tasks/:id/recheck` on the active task for such a gap even after configured checks passed. This starts another model run, which can edit files and incur charges. Adjacent `resumeOf` attempts on the selected branch retain unresolved failures. Prior passes cannot establish freshness for this attempt. An independent task starts over.
+
+After a later pass the delivery card can still flag an earlier failure. It shows a lower bound at the 12-summary limit. A follow-up may quote the first recognizable short test invocation retained in those summaries as untrusted context. It skips sensitive, compound or possibly truncated examples. Inspect the complete history and check the original environment and filters. A separate environment passing does not establish recovery. The guidance cannot verify environment identity.
 
 ## Behavioral receipt gate
 

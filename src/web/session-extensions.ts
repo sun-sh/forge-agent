@@ -329,7 +329,10 @@ export function createDirectEvidenceExtension(deps: DirectEvidenceExtensionDeps)
         if (pendingDirectTests(evidence).every((test) => planned.has(test))) return;
       }
       deps.markNudged();
-      const plan = buildAffectedTestCommand(deps.project, pendingDirectTests(evidence));
+      const plan =
+        evidence.status === 'failed_after_edit' || evidence.status === 'failure_unattributed'
+          ? undefined
+          : buildAffectedTestCommand(deps.project, pendingDirectTests(evidence));
       return {
         continue: true,
         entries: [
