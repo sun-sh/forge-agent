@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Install Chinese fonts in Ubuntu browser and release jobs. Check a sample of rendered Chinese characters before capturing screenshots so repeated missing-glyph boxes fail the Web check.
 - Write a passing Web smoke report only after the build, workspace and Direct delivery checks all succeed. Record the active stage on failure and reject reports left over from earlier attempts.
 - Show a [read-only shipping example](docs/assets/delivery-example.png) and a direct link to the provider form when no model is available in a new Web chat. Preserve unsent text and attachments through setup, ignore late settings reads after closing the drawer and check the recorded example against Pi tool output in browser tests.
 - Require Direct scenarios on both release platforms and a Web browser check on Ubuntu before publishing a tagged package. Check relative documentation paths in the final tarball and point source links to the checked-out commit without changing the source documents.

@@ -24,6 +24,11 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         run: node -e "if ('v'+require('./package.json').version !== process.env.GITHUB_REF_NAME) process.exit(1)"
       - run: npm run test:direct
+      - name: Install Chinese fonts for browser screenshots
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
       - name: Check the Web client and delivery card
         if: runner.os == 'Linux'
         run: |
