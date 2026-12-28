@@ -6,13 +6,36 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
+import { packageDocs, sourceTree } from './package-docs.mjs';
 
-const execute = promisify(execFile), root = process.cwd(), temporary = await mkdtemp(join(tmpdir(), 'forge-package-'));
+const execute = promisify(execFile), root = process.cwd();
 const npmCli = process.env.npm_execpath;
 if (!npmCli) throw new Error('Run this check through npm run pack:check');
+const temporary = await mkdtemp(join(tmpdir(), 'forge-package-'));
+
+async function pack(cwd, folder) {
+  const destination = join(temporary, folder);
+  await mkdir(destination);
+  const packed = await execute(process.execPath, [npmCli, 'pack', '--json', '--ignore-scripts', '--pack-destination', destination], { cwd, windowsHide: true, maxBuffer: 4_000_000 });
+  const [metadata] = JSON.parse(packed.stdout);
+  const tarball = join(destination, metadata.filename);
+  await execute('tar', ['-xzf', tarball, '-C', destination], { windowsHide: true });
+  return { metadata, paths: metadata.files.map((file) => file.path), tarball, packageRoot: join(destination, 'package') };
+}
+
 try {
-  const packed = await execute(process.execPath, [npmCli, 'pack', '--json', '--ignore-scripts', '--pack-destination', temporary], { cwd: root, windowsHide: true, maxBuffer: 4_000_000 });
-  const [metadata] = JSON.parse(packed.stdout), paths = metadata.files.map((file) => file.path);
+  // Let npm select the files first. Edit only its extracted documentation,
+  // then verify and install the very same archive that release CI uploads.
+  const stage = await pack(root, 'stage');
+  const tree = sourceTree(root);
+  const prepared = await packageDocs(stage.packageRoot, stage.paths, tree);
+  const { metadata, paths, tarball, packageRoot } = await pack(stage.packageRoot, 'final');
+  const original = new Set(stage.paths);
+  if (paths.length !== original.size || paths.some((path) => !original.has(path)))
+    throw new Error('Package file list changed while preparing documentation');
+  const checked = await packageDocs(packageRoot, paths);
+  console.log('PASS ' + checked.docs + ' documents, ' + checked.local + ' local references, '
+    + prepared.externalized + ' source references at ' + (tree.commit ?? 'local paths (no Git metadata)'));
   const required = ['dist/pi-cli.js', 'dist/web/network.js', 'dist/web/conversations.js', 'dist/task/shell-timeout.js', 'dist/web/server.js', 'dist/web/ui/index.html', 'dist/web/ui/lifecycle.js', 'dist/task/checkpoints.js', 'dist/task/behavior.js', 'dist/task/behavior-runtime.js', 'dist/task/queue.js', 'dist/task/plan.js', 'dist/task/context.js', 'dist/task/lifecycle.js', 'dist/task/result.js', 'dist/task/timeline.js', 'dist/task/git.js', 'dist/task/review.js', 'dist/task/review-telemetry.js', 'dist/task/review-boundary-evidence.js', 'dist/task/output-guard.js', 'dist/verification/evidence.js', 'dist/verification/protected.js', 'README.md', 'README.en.md', 'CHANGELOG.md', 'SECURITY.md', 'AGENTS.md', 'CONTRIBUTING.md', 'docs/README.md', 'docs/operations.md', 'docs/architecture-deep-dive.md', 'docs/execution-records.md', 'docs/evaluation.md', 'docs/task-results.md', 'docs/behavior-checks.md', 'LICENSE', 'forge-agent.schema.json'];
   required.push(
     'dist/task/direct-evidence.js',
@@ -36,10 +59,6 @@ try {
   );
   for (const path of required) if (!paths.includes(path)) throw new Error('Missing package asset: ' + path);
   if (paths.some((path) => /(^|\/)(?:auth\.json|models\.json|\.env|node_modules|\.git|\.forge-agent|tests|archive)(\/|$)/.test(path))) throw new Error('Unexpected private/development file in npm package');
-  const tarball = join(temporary, metadata.filename);
-  const unpacked = join(temporary, 'unpacked'); await mkdir(unpacked);
-  await execute('tar', ['-xzf', tarball, '-C', unpacked], { windowsHide: true });
-  const packageRoot = join(unpacked, 'package');
   let installed = packageRoot;
   if (process.argv.includes('--install')) {
     // Release CI verifies a clean dependency install from the actual tarball.
