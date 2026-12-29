@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { access, mkdir, mkdtemp, readFile, rename, stat, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { SessionManager } from '@earendil-works/pi-coding-agent';
@@ -72,7 +72,8 @@ describe('web history adapter', () => {
     expect(result.origin.kind).toBe('edit');
     expect(result.draft).toBe('修复登录问题');
     expect(dirname(result.path)).toBe(dirname(sourcePath));
-    await expect(historyPath(result.path, join(home, 'sessions'))).resolves.toEqual(result.path);
+    // Windows can spell the same temporary directory with an 8.3 alias.
+    await expect(historyPath(result.path, join(home, 'sessions'))).resolves.toBe(await realpath(result.path));
     expect(await stat(result.path)).toBeTruthy();
     expect(await readFile(sourcePath, 'utf8')).toBe(sourceBytes);
     expect(manager.getLeafId()).toBe(sourceLeaf);
