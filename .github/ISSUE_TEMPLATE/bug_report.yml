@@ -1,0 +1,53 @@
+name: Bug report
+description: Report a reproducible Forge Agent problem
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Share a minimal reproduction. Remove credentials, private source, session logs, and local access tokens.
+  - type: input
+    id: version
+    attributes:
+      label: Forge Agent and Pi versions
+      description: Include forge-agent --version and node --version when available.
+      placeholder: "Forge Agent 0.3.3, Pi core 1.12.0, Node 24.x"
+    validations:
+      required: true
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Where did it happen?
+      options:
+        - Web client
+        - Terminal client
+        - CLI single-shot
+        - Installation or upgrade
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Use a small, non-sensitive example.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Include a short redacted error or relevant test result if available.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Operating system and Node.js
+      placeholder: "Windows 11, Node 24.x"

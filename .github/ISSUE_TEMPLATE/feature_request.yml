@@ -1,0 +1,24 @@
+name: Feature request
+description: Propose a focused user or developer capability
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: User problem
+      description: What task is difficult today, and who encounters it?
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Desired outcome
+      description: Describe an observable result and any relevant failure states.
+    validations:
+      required: true
+  - type: textarea
+    id: boundaries
+    attributes:
+      label: Constraints
+      description: Note trust, privacy, provider, compatibility, or runtime ownership boundaries.

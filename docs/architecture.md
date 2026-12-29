@@ -1,6 +1,6 @@
 # Forge Agent architecture and current scope
 
-The current package is `forge-agent` 0.3.2 and pins Pi Coding Agent and Pi AI to 1.4.0.
+The current package is `forge-agent` 0.3.3 and pins Pi Coding Agent and Pi AI to 1.12.0.
 
 See [Architecture Deep Dive](architecture-deep-dive.md) for design decisions,
 failure semantics, source/test references and the remaining gaps.
@@ -148,7 +148,7 @@ configured limits affects the next execution; it does not rewrite an existing
 snapshot. Usage separates input, output, cache reads and cache writes. In-flight
 responses arriving after a stop are still counted, and missing prices remain unknown.
 
-Public web search/read are bundled Pi extension tools in Web and CLI; settings expose the opt-out and an actual document-read diagnostic. Mozilla Readability/LinkeDOM extract text, and bounded HTTP requests validate/pin public addresses on each redirect. Interactive/authenticated pages still use browser MCP. See [network usage](usage.en.md#network-and-basic-tools). Native Pi shells receive a 120-second default only when the model omits a timeout; Pi retains execution and cancellation.
+Public web search/read are bundled Pi extension tools in Web and CLI; settings expose the opt-out and an actual document-read diagnostic. Mozilla Readability/jsdom extract text with scripts and remote resources disabled. Bounded HTTP requests validate and pin public addresses on each redirect. Interactive/authenticated pages still use browser MCP. See [network usage](usage.en.md#network-and-basic-tools). Native Pi shells receive a 120-second default only when the model omits a timeout; Pi retains execution and cancellation.
 
 ## Web integration limits
 

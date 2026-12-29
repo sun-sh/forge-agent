@@ -70,11 +70,17 @@ node dist/pi-cli.js service stop
 3. 更新源码后执行 `npm ci`、`npm run check` 和 `npm run pack:check`，再启动服务。
 4. 核对原模型、项目、历史和任务状态。回退版本前先停止队列；旧版本可能不展示新记录，不要据此删除数据。
 
-`npm run pack:check` 生成 `.forge-agent/packages/forge-agent-<version>.tgz` 和 SHA-256 文件。它会解开最终安装包，检查文件清单、文档相对路径、CLI 启动和测试导入发现。运行 `npm run pack:check -- --install` 可在临时目录从该包全新安装依赖。要全局安装，请执行 `npm install -g /path/to/package.tgz`。
+`npm run pack:check` 生成 `.forge-agent/packages/forge-agent-<version>.tgz` 和 SHA-256 文件。它会解开最终安装包，检查文件清单、文档相对路径、CLI 启动和测试导入发现。运行 `npm run pack:check -- --install` 可在临时目录从该包全新安装依赖，并检查消费者 lockfile 中的生产依赖审计。要全局安装，请执行 `npm install -g /path/to/package.tgz`。
 
 打包脚本只修改临时副本。文档与截图保留相对路径，可离线查看。指向包外源码、测试、脚本、工作流和评测样本的链接会指向 GitHub 上当前检出提交的对应文件，需要联网。链接不包含未提交的修改。源码压缩包没有 Git 元数据时，这些位置会显示仓库路径。直接执行 `npm pack` 不包含上述链接处理和检查。
 
-普通 CI 在 Windows 和 Ubuntu 上用 Node 22、24 运行常规检查、Direct 场景和打包检查。手动触发 `release.yml` 或推送 `v*` 标签时，两平台使用 Node 24 对同一提交运行常规检查、Direct 场景和全新安装，Ubuntu 还要通过 Web 浏览器检查。只有标签与包版本一致且两平台全部通过，才会创建 GitHub Release 并附上 Ubuntu 生成的安装包和校验文件。此流程不会发布到 npm，也不提供桌面安装器。
+普通 CI 在 Windows 和 Ubuntu 上用 Node 22、24 运行常规检查、依赖审计、Direct 场景和打包检查。Ubuntu + Node 24 还从 tarball 全新安装并审计消费者生产依赖。每个 PR 都运行浏览器工作区和交付卡检查。
+
+工作流中的 GitHub Actions 固定到完整提交哈希，保留版本注释便于审阅。Dependabot 提交依赖升级，主分支按常规 PR 流程验证。只有实际发布任务需要仓库内容写权限。
+
+维护者发布时先调整 `package.json` 和 lockfile 的版本号，把本次变更从 Unreleased 移入 `CHANGELOG.md` 的 `## <version> — YYYY-MM-DD` 小节。合并后在 `master` 手动触发 `release.yml`，确认工作流运行在待发布提交上。手动运行只保存产物。检查通过后，在同一提交创建并推送 `v<version>` 标签。
+
+标签运行在两平台用 Node 24 重新检查、执行 Direct 场景和全新安装，Ubuntu 也执行 Web 浏览器检查。标签版本、变更日志、默认分支来源和校验和通过后，工作流根据版本变更记录发布 Ubuntu 生成的 tarball 和 SHA-256 文件。发布后从 GitHub 下载实际文件，复核 SHA-256、安装和 `forge-agent --version`。分发渠道是 GitHub Releases，暂不提供 npm registry 版本或桌面安装器。安装会按依赖声明向 npm registry 解析依赖，审计结果以检查时间为准。
 
 ## English
 
@@ -90,11 +96,17 @@ Writable children use detached worktrees and produce sealed proposals for explic
 
 Before upgrading, stop the gateway, inspect queued work and unapplied proposals, and privately back up the home and projects. Keep associated worktree Git metadata consistent. Update, install dependencies, run checks/package validation, restart and verify existing configuration/history. Stop the queue before downgrading; older versions may not understand new versioned records. Legacy home/config aliases remain supported and credentials are not replaced.
 
-`npm run pack:check` creates the tarball and a SHA-256 file under `.forge-agent/packages/`. It extracts the final archive and checks packaged assets, relative documentation paths, CLI startup and test import discovery. Run `npm run pack:check -- --install` for a clean install in a temporary directory. Install globally with `npm install -g /path/to/package.tgz`.
+`npm run pack:check` creates the tarball and a SHA-256 file under `.forge-agent/packages/`. It extracts the final archive and checks packaged assets, relative documentation paths, CLI startup and test import discovery. Run `npm run pack:check -- --install` for a clean install in a temporary directory and audit the installed consumer lockfile’s production dependency tree. Install globally with `npm install -g /path/to/package.tgz`.
 
 Only the staged copy changes. Packaged documents and images keep relative paths for offline use. Links to source files, tests, scripts, workflows and evaluation fixtures outside the package open the checked-out commit on GitHub. These links require network access and omit uncommitted edits. A source archive without Git metadata displays repository paths instead. Plain `npm pack` skips these link changes and checks.
 
-CI runs regular checks, Direct scenarios and package checks on Windows and Ubuntu with Node 22 and 24. A manual or `v*` tag run of `release.yml` runs regular checks, Direct scenarios and clean installs against the same commit on both platforms with Node 24. Ubuntu also runs browser checks. A matching version tag and successful checks on both platforms are required to create a GitHub Release with the Ubuntu tarball and checksum. There is no npm registry publication or desktop installer.
+CI runs regular checks, dependency audits, Direct scenarios and package checks on Windows and Ubuntu with Node 22 and 24. Ubuntu with Node 24 also performs a clean tarball install and audits the consumer production tree. The workspace and delivery browser checks run for every pull request.
+
+Workflows pin GitHub Actions to full commit hashes with version comments. Dependabot proposes updates through the normal PR checks. Repository contents write permission is limited to the release publishing job.
+
+For a release, update the version in `package.json` and its lockfile and move the shipped changes from Unreleased to a dated `## <version> — YYYY-MM-DD` section in `CHANGELOG.md`. After merging, dispatch `release.yml` on `master` and verify its commit. This preflight only stores artifacts. After it passes, create and push `v<version>` at that commit.
+
+A tag run repeats the regular checks, Direct scenarios and clean installs on both platforms with Node 24 and runs the browser checks on Ubuntu. Publication requires a matching changelog and tag, ancestry from the default branch and a verified checksum. The GitHub Release contains the versioned notes and the Ubuntu tarball and checksum. Download the published files and verify their SHA-256, installation and `forge-agent --version`. GitHub Releases is the distribution channel. An npm registry package and a desktop installer are outside the current scope. Consumers resolve runtime dependencies from the npm registry. Audit results describe the dependency tree at the time of the check.
 
 Service status reads retry only transient OS sharing errors with bounded backoff (six attempts). Malformed records remain explicit failures and never authorize a PID-based kill. Service metadata uses atomic replacement; Windows verification cancellation launches process-tree termination asynchronously so the host can continue publishing state.
 

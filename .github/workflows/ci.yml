@@ -1,9 +1,19 @@
 name: ci
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
+    branches: [master]
   pull_request:
+  workflow_dispatch:
 jobs:
   check:
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -11,12 +21,20 @@ jobs:
         node: [22, 24]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci
+      - run: npm audit --audit-level=low
       - run: npm run check
       - run: npm run test:direct
-      - run: npm run pack:check
+      - name: Check the tarball with local dependencies
+        if: matrix.os != 'ubuntu-latest' || matrix.node != 24
+        run: npm run pack:check
+      - name: Install the tarball and audit its production dependencies
+        if: matrix.os == 'ubuntu-latest' && matrix.node == 24
+        run: npm run pack:check -- --install

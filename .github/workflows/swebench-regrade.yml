@@ -19,12 +19,14 @@ jobs:
     env:
       SOURCE_RUN_ID: ${{ inputs.source_run_id }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: '22'
           cache: npm
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: '3.11'
       - name: Install controller and pinned official harness
@@ -36,7 +38,7 @@ jobs:
         run: |
           node --input-type=module -e "if (!/^[0-9]+$/.test(process.env.SOURCE_RUN_ID)) throw new Error('Invalid source run ID')"
       - name: Download original immutable model evidence
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: swebench-real-evidence-${{ inputs.source_run_id }}
           path: .forge-agent/regrade-source
@@ -62,7 +64,7 @@ jobs:
         run: node scripts/swebench-artifact.mjs regrade
       - name: Upload separate regrading evidence
         if: always() && steps.evidence.outcome == 'success'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: swebench-regrade-evidence-${{ github.run_id }}
           path: .forge-agent/swebench-artifact

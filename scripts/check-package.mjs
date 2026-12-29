@@ -38,6 +38,7 @@ try {
     + prepared.externalized + ' source references at ' + (tree.commit ?? 'local paths (no Git metadata)'));
   const required = ['dist/pi-cli.js', 'dist/web/network.js', 'dist/web/conversations.js', 'dist/task/shell-timeout.js', 'dist/web/server.js', 'dist/web/ui/index.html', 'dist/web/ui/lifecycle.js', 'dist/task/checkpoints.js', 'dist/task/behavior.js', 'dist/task/behavior-runtime.js', 'dist/task/queue.js', 'dist/task/plan.js', 'dist/task/context.js', 'dist/task/lifecycle.js', 'dist/task/result.js', 'dist/task/timeline.js', 'dist/task/git.js', 'dist/task/review.js', 'dist/task/review-telemetry.js', 'dist/task/review-boundary-evidence.js', 'dist/task/output-guard.js', 'dist/verification/evidence.js', 'dist/verification/protected.js', 'README.md', 'README.en.md', 'CHANGELOG.md', 'SECURITY.md', 'AGENTS.md', 'CONTRIBUTING.md', 'docs/README.md', 'docs/operations.md', 'docs/architecture-deep-dive.md', 'docs/execution-records.md', 'docs/evaluation.md', 'docs/task-results.md', 'docs/behavior-checks.md', 'LICENSE', 'forge-agent.schema.json'];
   required.push(
+    'CODE_OF_CONDUCT.md',
     'dist/task/direct-evidence.js',
     'dist/task/direct-test-command.js',
     'dist/task/node-test-report.js',
@@ -64,8 +65,10 @@ try {
   if (process.argv.includes('--install')) {
     // Release CI verifies a clean dependency install from the actual tarball.
     const installRoot = join(temporary, 'installed'); await mkdir(installRoot);
-    await execute(process.execPath, [npmCli, 'install', '--prefix', installRoot, '--no-audit', '--no-fund', tarball], { windowsHide: true, timeout: 300000, maxBuffer: 2_000_000 });
+    await execute(process.execPath, [npmCli, 'install', '--prefix', installRoot, '--no-audit', '--no-fund', '--package-lock=true', tarball], { windowsHide: true, timeout: 300000, maxBuffer: 2_000_000 });
     installed = join(installRoot, 'node_modules', 'forge-agent');
+    await execute(process.execPath, [npmCli, 'audit', '--prefix', installRoot, '--omit=dev', '--audit-level=low'], { windowsHide: true, timeout: 300000, maxBuffer: 2_000_000 });
+    console.log('PASS published production dependency audit from the consumer install lockfile');
     const output = await execute(process.execPath, [join(installed, 'dist', 'pi-cli.js'), '--version'], { windowsHide: true });
     if (!output.stdout.includes('forge-agent ' + metadata.version)) throw new Error('Installed CLI did not start');
   } else {
@@ -89,6 +92,6 @@ try {
   await copyFile(tarball, join(outputDirectory, metadata.filename));
   const sha256 = createHash('sha256').update(await readFile(tarball)).digest('hex');
   await writeFile(join(outputDirectory, metadata.filename + '.sha256'), sha256 + '  ' + metadata.filename + '\n');
-  console.log('PASS package assets, CLI, test import discovery and ' + (process.argv.includes('--install') ? 'clean dependency installation' : 'installed local dependencies'));
+  console.log('PASS package assets, CLI, test import discovery and ' + (process.argv.includes('--install') ? 'clean installation with a clean production audit' : 'installed local dependencies'));
   console.log(join(outputDirectory, metadata.filename));
 } finally { await rm(temporary, { recursive: true, force: true }); }

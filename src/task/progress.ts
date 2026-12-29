@@ -39,7 +39,7 @@ function structuredEvidence(toolName: string, value: unknown): unknown {
   )
     return value;
   const result = value as Record<string, unknown>;
-  // Pi 1.4.0 shell tools share this result contract. Timing is observation
+  // Pi 1.12.0 shell tools share this result contract. Timing is observation
   // metadata, not fresh command evidence; retain all other and custom fields.
   if (
     typeof result['output'] !== 'string' ||

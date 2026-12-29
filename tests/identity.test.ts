@@ -37,8 +37,10 @@ describe('Forge identity and interface context', () => {
     expect(sections['project_context']).toBe('Current working directory: C:/Users/example/projects/app');
   });
 
-  it('projects only the SDK default preamble while preserving instructions, tool updates and stored messages', () => {
-    const preamble = 'You are an expert coding assistant operating inside pi, a coding agent harness. You help users by reading files, executing commands, editing code, and writing new files.';
+  it.each([
+    ['current SDK', 'You are a coding assistant running inside pi, a coding agent harness. Help users inspect files, run commands, and modify code.'],
+    ['legacy history', 'You are an expert coding assistant operating inside pi, a coding agent harness. You help users by reading files, executing commands, editing code, and writing new files.'],
+  ])('projects the %s default preamble while preserving instructions, tool updates and stored messages', (_source, preamble) => {
     const messages = [
       { role: 'system', content: '', timestamp: 1, sections: { preamble, rules: 'tool safety rules', project_context: 'Repository describes a CLI', pforge_mode: 'ASK MODE' }, toolsAdded: [{ name: 'read', description: 'Read files', parameters: { type: 'object', properties: {} } }] },
       { role: 'user', content: 'Who are you?', timestamp: 2 },

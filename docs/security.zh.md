@@ -6,6 +6,8 @@ Forge Agent 是一个运行在用户本机上的 coding agent。它默认只监�
 
 ## 保护内容
 
+发现安全漏洞请通过 [GitHub 私密安全公告](https://github.com/sun-sh/forge-agent/security/advisories/new) 报告。公共 issue 不要包含凭据、私有源码、会话或本机访问令牌。
+
 - Web 网关使用本机访问令牌、HttpOnly cookie、Host/Origin 检查。
 - Provider Key 由 Pi 的认证机制保存，不回显到模型配置界面，也不保存到浏览器 localStorage。
 - Plan / Ask 模式只允许受限的内置读取、搜索和 Forge 公共网页读取工具。

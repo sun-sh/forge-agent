@@ -143,7 +143,7 @@ Forge registers `web_search` and `web_fetch` through Pi extensions in both Web a
 
 Plan / Ask and planned inspection allow only the host-owned web readers alongside built-in file readers; an identically named project tool is not admitted. Reviewers/workers retain their existing restrictions. Shell commands, package installation, browser MCP and URL reading remain distinct capabilities.
 
-Mozilla Readability and LinkeDOM extract text without running scripts or reusing browser cookies/logins. A request chain has a 20-second deadline, at most four redirects and a 2 MB response cap. Output defaults to 24,000 characters, capped at 60,000 with explicit truncation. Only public HTTP(S) on ports 80/443 is accepted. Every redirect revalidates DNS, pins the validated IP and rejects local/private/reserved addresses. Web text stays untrusted data. Browser MCP handles JavaScript and authenticated interaction. This opt-out is not a network sandbox for shell, MCP or extensions.
+Mozilla Readability and jsdom extract text without running scripts or reusing browser cookies/logins. A request chain has a 20-second deadline, at most four redirects and a 2 MB response cap. Output defaults to 24,000 characters, capped at 60,000 with explicit truncation. Only public HTTP(S) on ports 80/443 is accepted. Every redirect revalidates DNS, pins the validated IP and rejects local/private/reserved addresses. Web text stays untrusted data. Browser MCP handles JavaScript and authenticated interaction. This opt-out is not a network sandbox for shell, MCP or extensions.
 
 ## Composer commands and context
 

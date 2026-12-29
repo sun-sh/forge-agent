@@ -1233,7 +1233,7 @@ export async function startWebConsole(
     if (sessionFile) {
       const candidate = await historyPath(sessionFile, sessionRoot);
       try {
-        sessionManager = SessionManager.open(candidate);
+        sessionManager = SessionManager.open(candidate, sessionRoot);
       } catch {
         throw new HttpError(404, 'Session file was not found or is invalid');
       }

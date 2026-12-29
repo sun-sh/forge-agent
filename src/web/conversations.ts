@@ -7,7 +7,7 @@ import {
   type ExtensionFactory,
   type ToolInfo,
 } from '@earendil-works/pi-coding-agent';
-import { Type } from '@earendil-works/pi-ai';
+import { Type } from 'typebox';
 import { directoryKey } from '../project-identity.js';
 import { historyPath, historyState, sessionTitle } from './history.js';
 

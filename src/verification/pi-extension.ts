@@ -6,7 +6,7 @@ import {
   type ExtensionAPI,
   type ExtensionFactory,
 } from '@earendil-works/pi-coding-agent';
-import { Type } from '@earendil-works/pi-ai';
+import { Type } from 'typebox';
 import { z } from 'zod';
 import { loadConfig, type LoadedConfig } from '../config.js';
 import { pforgeHome } from '../pforge-home.js';

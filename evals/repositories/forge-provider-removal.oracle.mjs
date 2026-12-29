@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const project = process.argv[2];
-// Pi 1.4.0 exposes its public SDK only under the ESM import condition.
+// Pi 1.12.0 exposes its public SDK only under the ESM import condition.
 const { ModelRuntime } = await import(pathToFileURL(join(project, 'node_modules', '@earendil-works', 'pi-coding-agent', 'dist', 'index.js')).href);
 const { CustomProviders } = await import(pathToFileURL(join(project, 'dist/web/providers.js')).href);
 const home = await mkdtemp(join(tmpdir(), 'forge-provider-oracle-'));

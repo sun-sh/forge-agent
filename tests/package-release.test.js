@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import YAML from 'yaml';
 import { packageDocument, packageDocs, sourceTree } from '../scripts/package-docs.mjs';
+import { releaseNotes } from '../scripts/release-notes.mjs';
 
 describe('documentation in the release tarball', () => {
   const commit = 'a'.repeat(40);
@@ -122,6 +123,50 @@ describe('Web suite report', () => {
 });
 
 describe('release workflow', () => {
+  it('pins all actions and leaves checkout credentials out of the working tree', async () => {
+    const directory = '.github/workflows';
+    for (const name of (await readdir(directory)).filter((name) => /.ya?ml$/.test(name))) {
+      const { jobs } = YAML.parse(await readFile(join(directory, name), 'utf8'));
+      for (const job of Object.values(jobs)) {
+        for (const step of job.steps ?? []) {
+          if (!step.uses || step.uses.startsWith('./')) continue;
+          expect(step.uses, name).toMatch(/@[a-f0-9]{40}$/);
+          if (step.uses.startsWith('actions/checkout@'))
+            expect(step.with?.['persist-credentials'], name).toBe(false);
+        }
+      }
+    }
+  });
+
+  it('extracts only the matching release section and rejects absent, duplicate and empty sections', () => {
+    const changelog = '# Changelog\r\n## Unreleased\r\n- next\r\n## 1.2.3 — 2026-12-29\r\n\r\n- shipped\r\n## 1.2.2 — 2026-12-28\r\n- old';
+    expect(releaseNotes(changelog, '1.2.3')).toBe('- shipped');
+    expect(releaseNotes(changelog, '1.2.2')).toBe('- old');
+    expect(() => releaseNotes(changelog, '1.2.4')).toThrow(/one dated changelog section/);
+    expect(() => releaseNotes(changelog + '\r\n## 1.2.3 — 2026-12-29\r\n- duplicate', '1.2.3')).toThrow(/one dated changelog section/);
+    expect(() => releaseNotes('## 1.2.3 — 2026-12-29\n', '1.2.3')).toThrow(/Empty changelog section/);
+  });
+
+  it('checks the candidate release metadata and fails a mismatched tag', async () => {
+    const { version } = JSON.parse(await readFile('package.json', 'utf8'));
+    const args = [resolve('scripts/release-notes.mjs')];
+    const candidate = spawnSync(process.execPath, [...args, 'v' + version], { encoding: 'utf8', windowsHide: true });
+    expect(candidate.status, candidate.stderr).toBe(0);
+    expect(candidate.stdout).toContain('forge-agent-' + version + '.tgz');
+    const wrongTag = spawnSync(process.execPath, [...args, 'v0.0.0'], { encoding: 'utf8', windowsHide: true });
+    expect(wrongTag.status).toBe(1);
+    expect(wrongTag.stderr).toContain('Release tag does not match package version');
+  });
+
+  it('runs the required browser and matrix checks for all pull requests', async () => {
+    const ci = YAML.parse(await readFile('.github/workflows/ci.yml', 'utf8'));
+    const web = YAML.parse(await readFile('.github/workflows/web-ui-smoke.yml', 'utf8'));
+    expect(ci.on).toHaveProperty('pull_request', null);
+    expect(web.on).toHaveProperty('pull_request', null);
+    expect(ci.jobs.check.strategy.matrix).toEqual({ os: ['ubuntu-latest', 'windows-latest'], node: [22, 24] });
+    expect(ci.jobs.check.steps.some((step) => step.run === 'npm run pack:check -- --install')).toBe(true);
+  });
+
   it('checks Direct, the Web client and clean installs on the release commit before publication', async () => {
     const workflow = YAML.parse(await readFile('.github/workflows/release.yml', 'utf8'));
     const build = workflow.jobs.package;
@@ -143,6 +188,8 @@ describe('release workflow', () => {
       expect(i).toBeLessThan(install);
     }
     expect(install).toBeLessThan(upload);
+    const packageCheck = (await readFile('scripts/check-package.mjs', 'utf8'));
+    expect(packageCheck).toContain("'audit', '--prefix', installRoot, '--omit=dev', '--audit-level=low'");
     expect(steps[direct].if).toBeUndefined();
     expect(steps[web].if).toBe("runner.os == 'Linux'");
     expect(steps[web].run).toContain('result.json');
@@ -150,7 +197,13 @@ describe('release workflow', () => {
     expect(steps[web].run).toContain(".stage !== 'complete'");
     expect(steps.some((step) => step['continue-on-error'])).toBe(false);
     expect(publish.needs).toBe('package');
-    expect(publish.if).toBe("startsWith(github.ref, 'refs/tags/')");
-    expect(steps.some((step) => step.if === publish.if && step.run?.includes('GITHUB_REF_NAME'))).toBe(true);
+    expect(publish.if).toBe("github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')");
+    expect(steps.findIndex((step) => step.run?.includes('release-notes.mjs "$GITHUB_REF_NAME"'))).toBeLessThan(check);
+    expect(publish.steps.some((step) => step.run?.includes('git merge-base --is-ancestor'))).toBe(true);
+    const publishRun = publish.steps.find((step) => step.run?.includes('gh release create')).run;
+    expect(publishRun.indexOf('sha256sum --check')).toBeGreaterThan(-1);
+    expect(publishRun.indexOf('sha256sum --check')).toBeLessThan(publishRun.indexOf('gh release create'));
+    expect(publishRun).toContain('--verify-tag');
+    expect(publishRun).toContain('--notes-file release-notes.md');
   });
 });

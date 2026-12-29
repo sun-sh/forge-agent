@@ -2,10 +2,10 @@ import { request as httpsRequest } from 'node:https';
 import { request as httpRequest } from 'node:http';
 import { lookup } from 'node:dns/promises';
 import ipaddr from 'ipaddr.js';
-import { DOMParser, parseHTML } from 'linkedom';
+import { JSDOM, VirtualConsole } from 'jsdom';
 import { Readability } from '@mozilla/readability';
 import { defineTool, type ExtensionFactory, type ToolInfo } from '@earendil-works/pi-coding-agent';
-import { Type } from '@earendil-works/pi-ai';
+import { Type } from 'typebox';
 import { readFile, mkdir, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -186,35 +186,35 @@ export async function readPublicUrl(input: string, signal?: AbortSignal): Promis
   throw new Error('网页重定向超过 4 次。');
 }
 
+/** Parse inert text. Keep jsdom's script execution and resource loading disabled. */
+function withDocument<T>(body: string, contentType: 'text/html' | 'text/xml', read: (document: Document) => T): T {
+  // Do not forward parser diagnostics that can contain untrusted page text.
+  const { window } = new JSDOM(body, { contentType, virtualConsole: new VirtualConsole() });
+  try {
+    return read(window.document);
+  } finally {
+    window.close();
+  }
+}
+
 export function extractPage(page: WebPage, maxChars = 24_000) {
   let title = page.url,
     text = page.body;
-  if (/html/i.test(page.contentType)) {
-    const { document } = parseHTML(page.body);
-    title = document.querySelector('title')?.textContent?.trim() || title;
-    document
-      .querySelectorAll('script,style,noscript,iframe,svg,template')
-      .forEach((node: { remove(): void }) => node.remove());
-    try {
-      const article = new Readability(
-        document.cloneNode(true) as unknown as ConstructorParameters<typeof Readability>[0],
-        { charThreshold: 100, maxElemsToParse: 20_000, disableJSONLD: true },
-      ).parse();
-      text =
-        article?.textContent ||
-        document.querySelector('main,article')?.textContent ||
-        document.body?.textContent ||
-        document.textContent ||
-        '';
-      title = article?.title || title;
-    } catch {
-      text =
-        document.querySelector('main,article')?.textContent ||
-        document.body?.textContent ||
-        document.textContent ||
-        '';
-    }
-  }
+  if (/html/i.test(page.contentType))
+    withDocument(page.body, 'text/html', (document) => {
+      title = document.querySelector('title')?.textContent?.trim() || title;
+      document.querySelectorAll('script,style,noscript,iframe,svg,template').forEach((node) => node.remove());
+      const fallback = () => document.querySelector('main,article')?.textContent || document.body.textContent || '';
+      try {
+        const article = new Readability(document.cloneNode(true) as Document, {
+          charThreshold: 100, maxElemsToParse: 20_000, disableJSONLD: true,
+        }).parse();
+        text = article?.textContent || fallback();
+        title = article?.title || title;
+      } catch {
+        text = fallback();
+      }
+    });
   text = text
     .replace(/\r/g, '')
     .replace(/[\t ]+/g, ' ')
@@ -254,42 +254,44 @@ export function parseSearch(page: WebPage, limit = 5): SearchResult[] {
     }
   };
   if (/rss|xml/i.test(page.contentType) || /<rss[\s>]/i.test(page.body)) {
-    const document = new DOMParser().parseFromString(page.body, 'text/xml');
-    for (const item of document.querySelectorAll('item'))
-      add(
-        item.querySelector('title')?.textContent || '',
-        item.querySelector('link')?.textContent || '',
-        item.querySelector('description')?.textContent || '',
-      );
-  } else {
-    const { document } = parseHTML(page.body);
-    for (const heading of document.querySelectorAll('h3.title')) {
-      const link = heading.closest('a') ?? heading.querySelector('a');
-      const href = link?.getAttribute('href');
-      if (href)
+    withDocument(page.body, 'text/xml', (document) => {
+      for (const item of document.querySelectorAll('item'))
         add(
-          heading.textContent || '',
-          href,
-          heading.closest('.algo')?.querySelector('p')?.textContent || '',
+          item.querySelector('title')?.textContent || '',
+          item.querySelector('link')?.textContent || '',
+          item.querySelector('description')?.textContent || '',
         );
-    }
-    for (const item of document.querySelectorAll('.result')) {
-      const link = item.querySelector('a.result__a');
-      const href = link?.getAttribute('href');
-      if (!link || !href) continue;
-      let target: string;
-      try {
-        const url = new URL(href, page.url);
-        target = url.searchParams.get('uddg') ?? url.href;
-      } catch {
-        continue;
+    });
+  } else {
+    withDocument(page.body, 'text/html', (document) => {
+      for (const heading of document.querySelectorAll('h3.title')) {
+        const link = heading.closest('a') ?? heading.querySelector('a');
+        const href = link?.getAttribute('href');
+        if (href)
+          add(
+            heading.textContent || '',
+            href,
+            heading.closest('.algo')?.querySelector('p')?.textContent || '',
+          );
       }
-      add(
-        link.textContent || '',
-        target,
-        item.querySelector('.result__snippet')?.textContent || '',
-      );
-    }
+      for (const item of document.querySelectorAll('.result')) {
+        const link = item.querySelector('a.result__a');
+        const href = link?.getAttribute('href');
+        if (!link || !href) continue;
+        let target: string;
+        try {
+          const url = new URL(href, page.url);
+          target = url.searchParams.get('uddg') ?? url.href;
+        } catch {
+          continue;
+        }
+        add(
+          link.textContent || '',
+          target,
+          item.querySelector('.result__snippet')?.textContent || '',
+        );
+      }
+    });
   }
   return results.slice(0, limit);
 }

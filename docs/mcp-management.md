@@ -1,6 +1,6 @@
 # MCP management
 
-Forge Agent adds a Web management workflow above Pi 1.4.0. It uses Pi's MCP
+Forge Agent adds a Web management workflow above Pi 1.12.0. It uses Pi's MCP
 implementation for connections and tools, and keeps `forge-agent.json` limited to
 verification settings.
 
@@ -59,7 +59,7 @@ scoped to one server. The local `/mcp` command waits for connection status; no m
 request or tool invocation is made. The probe supports services with resources
 and no tools. Disabled entries are explicitly enabled for the test alone.
 
-The status adapter targets the pinned Pi 1.4.0 command output. An upstream SDK
+The status adapter targets the pinned Pi 1.12.0 command output. An upstream SDK
 status API would be preferable if it becomes public. Tests cover connected,
 failed, resource-only and cancelled connections. Probes have a 15-second status
 window, bounded concurrency and retained results; shutdown closes their sessions
@@ -144,7 +144,7 @@ discard another tab's unsaved changes.
 
 ## Compatibility limits
 
-The status/command adapter targets the pinned Pi 1.4.0 output and registered tool
+The status/command adapter targets the pinned Pi 1.12.0 output and registered tool
 labels; it has regression coverage and needs review when upgrading Pi. A public
 structured status API would remove this formatting dependency. Browser OAuth is
 tested against a local authorization server, including real PKCE and callbacks;

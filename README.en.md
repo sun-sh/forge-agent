@@ -5,6 +5,8 @@
 [![CI](https://github.com/sun-sh/forge-agent/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/sun-sh/forge-agent/actions/workflows/ci.yml)
 [![MIT License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
+GitHub release package and SHA-256: [latest release](https://github.com/sun-sh/forge-agent/releases/latest) · [report a vulnerability privately](https://github.com/sun-sh/forge-agent/security/advisories/new) · [contributing](CONTRIBUTING.md)
+
 **Ask an agent to edit a local project. Review the diff, the tests it ran and any failures that still need attention in your browser.**
 
 Forge Agent provides a Chinese-language Web workspace and a terminal client. Connect a local or remote model, open a Git repository and give it a concrete task.
@@ -21,7 +23,7 @@ These screenshots come from Edge. A local script supplies the model's tool choic
 
 ## Start locally
 
-Install Git, **Node.js 22.19.0 or later** and npm. For interactive use, connect a model provider.
+Install Git, npm and Node.js. **Node.js 24** is recommended. The package also accepts Node 22.19+ in the 22.x line and Node 26+. CI runs Node 22 and 24 on Windows and Ubuntu. For interactive use, connect a model provider.
 
 ```bash
 git clone https://github.com/sun-sh/forge-agent.git
@@ -30,6 +32,25 @@ npm ci
 npm run build
 npm start
 ```
+
+You can also download the `.tgz` and matching `.tgz.sha256` from [GitHub Releases](https://github.com/sun-sh/forge-agent/releases/latest). Run these commands in your download directory and adjust the filename for your version.
+
+```powershell
+$package = "forge-agent-0.3.3.tgz"
+$expected = ((Get-Content -LiteralPath "$package.sha256" -Raw -ErrorAction Stop).Trim() -split '\s+')[0]
+if ((Get-FileHash -LiteralPath $package -Algorithm SHA256 -ErrorAction Stop).Hash -ine $expected) { throw "SHA-256 mismatch" }
+npm install --global "./$package"
+forge-agent web
+```
+
+On Linux, run the following commands.
+
+```bash
+package=forge-agent-0.3.3.tgz
+sha256sum --check "$package.sha256" && npm install --global "./$package" && forge-agent web
+```
+
+The release workflow validates the package on Windows and Ubuntu. Distribution is through GitHub Releases. An npm registry package and a desktop installer are outside the current scope.
 
 The server opens your browser and listens on `http://127.0.0.1:4317/` by default. Leave the terminal open while you work.
 
@@ -45,7 +66,7 @@ Supported protocols include OpenAI Chat Completions, Responses and Anthropic Mes
 
 ### Use the terminal
 
-Run `npm link` from the source checkout, then run these commands in the target project.
+Install a release globally or run `npm link` from the source checkout. Then run these commands in the target project.
 
 ```bash
 forge-agent doctor
@@ -96,7 +117,7 @@ Create `forge-agent.json` in the **target project root**. Use commands supported
 
 Adjust the execution budget in **模型与设置 → 关于**. Use the task center to inspect interruptions and continue work. Closing the foreground process started by `npm start` stops the service. See [operations](docs/operations.md) for background service, queue and recovery instructions.
 
-Local data defaults to `~/.forge-agent`. Set `FORGE_AGENT_HOME` to override it. Legacy `PFORGE_HOME` and `~/.pforge` remain supported. [Pi](https://github.com/earendil-works/pi) 1.4.0 owns model access, tools, sessions and compaction. Forge provides the Web workspace, task state, budgets, verification and recovery.
+Local data defaults to `~/.forge-agent`. Set `FORGE_AGENT_HOME` to override it. Legacy `PFORGE_HOME` and `~/.pforge` remain supported. [Pi](https://github.com/earendil-works/pi) 1.12.0 owns model access, tools, sessions and compaction. Forge provides the Web workspace, task state, budgets, verification and recovery.
 
 ## Evidence and development
 
@@ -116,4 +137,4 @@ npm run pack:check
 
 `npm run pack:check` creates a tarball and SHA-256 file. Packaged docs and screenshots work offline. Source links point to the checked-out Git commit. See [operations](docs/operations.md#english) for clean installation checks and release requirements.
 
-[Documentation](docs/README.md) · [Architecture](docs/architecture.md) · [Architecture deep dive in Chinese](docs/architecture-deep-dive.md) · [Earlier release v0.3.2](https://github.com/sun-sh/forge-agent/releases/tag/v0.3.2) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE)
+[Documentation](docs/README.md) · [Architecture](docs/architecture.md) · [Architecture deep dive in Chinese](docs/architecture-deep-dive.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE)

@@ -5,6 +5,8 @@
 [![CI](https://github.com/sun-sh/forge-agent/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/sun-sh/forge-agent/actions/workflows/ci.yml)
 [![MIT License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
+GitHub Release 安装包与 SHA-256：[最新发布](https://github.com/sun-sh/forge-agent/releases/latest) · [安全漏洞报告](https://github.com/sun-sh/forge-agent/security/advisories/new) · [贡献指南](CONTRIBUTING.md)
+
 **让代码助手在本机改代码，你在浏览器里核对改了什么、测了什么、还有什么没过。**
 
 Forge Agent 提供中文 Web 工作区和终端入口，可连接本地或远程模型。打开一个 Git 项目，交给它一条具体任务。
@@ -21,7 +23,7 @@ Forge Agent 提供中文 Web 工作区和终端入口，可连接本地或远程
 
 ## 快速启动
 
-准备 Git、Node.js **22.19.0 或更高版本** 和 npm。日常对话还需要一个可用的模型服务。
+准备 Git、npm 和 Node.js。推荐 **Node.js 24**，也支持 22.19+（22 系列）和 26+。Windows 和 Ubuntu 的 CI 使用 Node 22 和 24。日常对话还需要一个可用的模型服务。
 
 ```bash
 git clone https://github.com/sun-sh/forge-agent.git
@@ -30,6 +32,25 @@ npm ci
 npm run build
 npm start
 ```
+
+也可以从 [GitHub Releases](https://github.com/sun-sh/forge-agent/releases/latest) 下载同一版本的 `.tgz` 和 `.tgz.sha256`。在下载目录执行以下命令，按实际版本替换文件名。
+
+```powershell
+$package = "forge-agent-0.3.3.tgz"
+$expected = ((Get-Content -LiteralPath "$package.sha256" -Raw -ErrorAction Stop).Trim() -split '\s+')[0]
+if ((Get-FileHash -LiteralPath $package -Algorithm SHA256 -ErrorAction Stop).Hash -ine $expected) { throw "SHA-256 不匹配" }
+npm install --global "./$package"
+forge-agent web
+```
+
+Linux 上可以执行以下命令。
+
+```bash
+package=forge-agent-0.3.3.tgz
+sha256sum --check "$package.sha256" && npm install --global "./$package" && forge-agent web
+```
+
+发布流程在 Windows 和 Ubuntu 验证安装包。分发渠道为 GitHub Releases，暂不提供 npm registry 版本或桌面安装器。
 
 启动后会打开默认浏览器，默认监听 `http://127.0.0.1:4317/`。运行期间保持终端打开。
 
@@ -45,7 +66,7 @@ npm start
 
 ### 从终端使用
 
-在源码目录执行 `npm link` 后，可以在目标项目中使用以下命令。
+全局安装发布包后，或在源码目录执行 `npm link` 后，可以在目标项目中使用以下命令。
 
 ```bash
 forge-agent doctor
@@ -96,7 +117,7 @@ Forge 按改动文件查找同名配对测试，也能识别部分 JS / TS 测�
 
 可在「模型与设置」→「关于」调整执行预算，在任务中心查看中断原因、继续任务或审阅检查点。关闭 `npm start` 对应的前台进程会停止服务。后台运行、队列和恢复步骤见[运行手册](docs/operations.md)。
 
-数据默认保存在 `~/.forge-agent`，可用 `FORGE_AGENT_HOME` 指定，兼容旧 `PFORGE_HOME` 和 `~/.pforge`。模型接入、工具、会话与上下文压缩由 [Pi](https://github.com/earendil-works/pi) 1.4.0 提供。Forge 负责 Web 工作区、任务状态、预算、验证与恢复。
+数据默认保存在 `~/.forge-agent`，可用 `FORGE_AGENT_HOME` 指定，兼容旧 `PFORGE_HOME` 和 `~/.pforge`。模型接入、工具、会话与上下文压缩由 [Pi](https://github.com/earendil-works/pi) 1.12.0 提供。Forge 负责 Web 工作区、任务状态、预算、验证与恢复。
 
 ## 证据与开发
 
@@ -116,4 +137,4 @@ npm run pack:check
 
 `npm run pack:check` 会生成带 SHA-256 校验文件的安装包。包内文档和截图可离线查看，源码链接指向打包时检出的 Git 提交。全新安装检查和发布条件见[运行手册](docs/operations.md#升级与发布)。
 
-[文档目录](docs/README.md) · [架构总览](docs/architecture.zh.md) · [架构深读](docs/architecture-deep-dive.md) · [历史发布 v0.3.2](https://github.com/sun-sh/forge-agent/releases/tag/v0.3.2) · [贡献指南](CONTRIBUTING.md) · [MIT](LICENSE)
+[文档目录](docs/README.md) · [架构总览](docs/architecture.zh.md) · [架构深读](docs/architecture-deep-dive.md) · [版本变更](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md) · [MIT](LICENSE)

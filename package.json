@@ -1,14 +1,29 @@
 {
   "name": "forge-agent",
-  "version": "0.3.2",
-  "description": "A local coding agent with a Web client, planned task orchestration and verification.",
+  "version": "0.3.3",
+  "description": "A local coding agent with a Web workspace and verifiable delivery records, built on Pi.",
   "private": false,
   "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sun-sh/forge-agent.git"
+  },
+  "homepage": "https://github.com/sun-sh/forge-agent#readme",
+  "bugs": {
+    "url": "https://github.com/sun-sh/forge-agent/issues"
+  },
+  "keywords": [
+    "coding-agent",
+    "pi",
+    "local-first",
+    "verification",
+    "mcp"
+  ],
   "bin": {
     "forge-agent": "./dist/pi-cli.js"
   },
   "engines": {
-    "node": ">=22.19.0"
+    "node": "^22.19.0 || ^24.0.0 || >=26.0.0"
   },
   "scripts": {
     "dev": "tsx src/pi-cli.ts",
@@ -35,14 +50,14 @@
     "eval:swebench:regrade": "node scripts/swebench-lite.mjs regrade"
   },
   "dependencies": {
-    "@earendil-works/pi-ai": "1.4.0",
-    "@earendil-works/pi-coding-agent": "1.4.0",
+    "@earendil-works/pi-ai": "1.12.0",
+    "@earendil-works/pi-coding-agent": "1.12.0",
     "@mozilla/readability": "0.6.0",
-    "dompurify": "3.4.17",
+    "dompurify": "3.5.2",
     "es-module-lexer": "2.3.2",
     "ipaddr.js": "2.5.0",
     "jsonc-parser": "3.3.1",
-    "linkedom": "0.18.15",
+    "jsdom": "29.1.1",
     "marked": "18.1.2",
     "proper-lockfile": "4.1.2",
     "typebox": "1.3.27",
@@ -50,18 +65,14 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@types/jsdom": "28.0.3",
     "@types/node": "22.19.19",
     "@types/proper-lockfile": "4.1.4",
-    "jsdom": "27.4.0",
     "tsx": "4.20.6",
     "typescript": "5.7.3",
     "vitest": "5.0.5"
   },
   "license": "MIT",
-  "overrides": {
-    "undici": "8.12.3",
-    "minimatch": "11.0.4"
-  },
   "files": [
     "dist",
     "README.md",
@@ -70,6 +81,7 @@
     "SECURITY.md",
     "AGENTS.md",
     "CONTRIBUTING.md",
+    "CODE_OF_CONDUCT.md",
     "docs",
     "LICENSE",
     "forge-agent.schema.json"
