@@ -3,7 +3,7 @@
 ## Supported implementation
 
 This document covers `src/pi-cli.ts`, `src/web/`, and the active forge-agent verification
-extension. Pi Coding Agent 1.4.0 supplies the agent session, tools, provider
+extension. Pi Coding Agent 1.12.0 supplies the agent session, tools, provider
 authentication, resource loading, and project trust. The legacy self-built
 runtime (preserved under git tag `archive-prototype-v0.1`) is not part of the active product.
 Its command policy, path guard, checkpoints,
@@ -73,7 +73,8 @@ make arbitrary repository content safe.
 Forge's bundled Pi extension supplies public web search and URL text reading.
 Requests send user queries or chosen URLs to public services. Web tools use no
 browser cookies or provider credentials, do not execute remote scripts, and mark
-results as untrusted data. HTML extraction reuses Mozilla Readability/LinkeDOM.
+results as untrusted data. HTML extraction uses Mozilla Readability and jsdom,
+with script execution and external resource loading disabled.
 Each request chain is bounded to 20 seconds, four redirects and 2 MB; output has
 an explicit character/truncation bound. Only HTTP(S) on ports 80/443 is admitted.
 All DNS results and redirects must be public, with the chosen IP pinned for the
@@ -105,11 +106,13 @@ and trusted extensions have the launching user's permissions. See
 
 ## Reporting
 
-Do not put credentials, local gateway access tokens, or private repository
-content in public reports. Provide a minimal reproduction, the forge-agent and Pi
-versions, and relevant output with secrets removed. No private security-reporting
-channel has been configured for this repository yet; establish one before
-inviting vulnerability reports through a public issue tracker.
+Report suspected vulnerabilities using [GitHub's private security advisory form](https://github.com/sun-sh/forge-agent/security/advisories/new).
+Do not put credentials, local gateway access tokens, or private repository content
+in public reports. Provide a minimal reproduction, forge-agent and Pi versions,
+and relevant output with secrets removed.
+
+Security fixes target the current release line. Check [GitHub Releases](https://github.com/sun-sh/forge-agent/releases/latest)
+for the supported package. Dependency audits describe the checked tree at the time of the scan.
 
 ### Same-project conversation references
 

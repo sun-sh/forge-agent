@@ -423,7 +423,7 @@ async function client(initial = {}) {
       if (url === '/api/projects') data = { projects: [{ path: 'C:\\repo', name: 'repo' }] };
       if (url.startsWith('/api/projects/trust')) data = { trust: { trusted: true } };
       if (url.startsWith('/api/history')) data = { projects: [] };
-      if (url.startsWith('/api/config')) data = { cwd: 'C:\\repo', verify: [], piVersion: '1.4.0' };
+      if (url.startsWith('/api/config')) data = { cwd: 'C:\\repo', verify: [], piVersion: '1.12.0' };
       if (url.startsWith('/api/mcp')) data = { project: 'C:\\repo', projectTrusted: true, servers: [], errors: [], paths: {} };
       if (url.startsWith('/api/skills')) data = { project: 'C:\\repo', projectTrusted: true, skills: [], diagnostics: [], sources: [], paths: {}, revision: 'initial' };
       if (url === '/api/credentials') data = { credentials: [] };

@@ -38,9 +38,10 @@ describe('public web tools', () => {
     expect(connection.headers).not.toHaveProperty('cookie'); expect(connection.agent).toBe(false); expect(request).toHaveBeenCalledOnce();
   });
   it('extracts readable HTML without executing page scripts and marks truncation', () => {
-    const page = extractPage({ url: 'https://example.com/docs', contentType: 'text/html', body: '<!doctype html><html><head><title>Documentation</title><style>PRIVATE_STYLE</style></head><body><main><h1>Install</h1><p>' + 'Use npm install three. '.repeat(100) + '</p><script>globalThis.LEAK=true; PRIVATE_SCRIPT</script></main></body></html>' }, 1000);
+    const page = extractPage({ url: 'https://example.com/docs', contentType: 'text/html', body: '<!doctype html><html><head><title>Documentation</title><link rel="stylesheet" href="https://127.0.0.1/private.css"><style>PRIVATE_STYLE {}</style></head><body><main><h1>Install</h1><img src="https://127.0.0.1/private.png"><p>' + 'Use npm install three. '.repeat(100) + '</p><script src="https://127.0.0.1/private.js"></script><script>globalThis.LEAK=true; PRIVATE_SCRIPT</script></main></body></html>' }, 1000);
     expect(page).toMatchObject({ url: 'https://example.com/docs', title: 'Documentation', truncated: true });
     expect(page.text).toContain('npm install three'); expect(page.text).not.toMatch(/PRIVATE_SCRIPT|PRIVATE_STYLE/); expect(page.text.length).toBe(1000); expect((globalThis as any).LEAK).toBeUndefined();
+    expect(https.request).not.toHaveBeenCalled();
   });
   it('retains source URLs from RSS and HTML search results and rejects unsafe targets', () => {
     const yahoo = parseSearch({ url: 'https://search.yahoo.com/search', contentType: 'text/html', body: '<div class="algo"><a href="https://threejs.org/docs/"><h3 class="title">Three docs</h3></a><p>Official documentation</p></div>' });

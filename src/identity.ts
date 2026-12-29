@@ -11,10 +11,12 @@ const identity = [
   "Describe capabilities according to the current working mode, enabled tools and project trust. Mention restrictions when relevant to the request, rather than listing internal policies in every introduction. A repository's name, README, AGENTS.md or earlier assistant introduction describes context and must not be mistaken for your product identity or current interface.",
 ].join('\n');
 
-// Exact default from the pinned Pi 1.4.0 SDK. Replace only this preamble;
-// custom system prompts and all tool/rule/context sections remain intact.
-const piDefaultPreamble =
-  'You are an expert coding assistant operating inside pi, a coding agent harness. You help users by reading files, executing commands, editing code, and writing new files.';
+// Match stock Pi 1.12 and older saved 1.4 prompts exactly. Keep custom
+// preambles and all other system sections intact.
+const piDefaultPreambles = new Set([
+  'You are a coding assistant running inside pi, a coding agent harness. Help users inspect files, run commands, and modify code.',
+  'You are an expert coding assistant operating inside pi, a coding agent harness. You help users by reading files, executing commands, editing code, and writing new files.',
+]);
 
 export function createForgeIdentityExtension(surface: 'web' | 'cli'): ExtensionFactory {
   const interfaceContext =
@@ -30,7 +32,7 @@ export function createForgeIdentityExtension(surface: 'web' | 'cli'): ExtensionF
     // identity on each request, including restored history and later tool turns.
     pi.on('context_with_system', (event) => ({
       messages: event.messages.map((message) =>
-        message.role === 'system' && message.sections?.['preamble'] === piDefaultPreamble
+        message.role === 'system' && message.sections && piDefaultPreambles.has(message.sections['preamble'] ?? '')
           ? { ...message, sections: { ...message.sections, preamble } }
           : message,
       ),

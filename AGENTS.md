@@ -2,7 +2,7 @@
 
 ## Product boundary
 
-- `forge-agent` (Forge Agent) is a local coding agent with a Web client and a terminal client, built on `@earendil-works/pi-coding-agent` 1.4.0.
+- `forge-agent` (Forge Agent) is a local coding agent with a Web client and a terminal client, built on `@earendil-works/pi-coding-agent` 1.12.0.
 - These instructions describe the repository and implementation. The host-provided product identity and current interface describe the assistant; do not infer that a Web conversation is a CLI from the repository's terminal entry point.
 - `src/pi-cli.ts` is the CLI entry point and `src/web/server.ts` is the local Web gateway. Both use Pi as the runtime; do not recreate Pi's agent loop.
 - Pi is authoritative for authentication, models, TUI, sessions, compaction, built-in tools,
@@ -23,8 +23,8 @@
 
 ## Configuration
 
-- `forge-agent.json`, `forge-agent.yaml`, or `forge-agent.yml` configure only `verify`, `verifyRetries`, and `protect`.
-  The schema is strict; reject unknown keys rather than silently ignoring them.
+- `forge-agent.json`, `forge-agent.yaml`, or `forge-agent.yml` configure `verify`, `verifyRetries`, `protect`, and optional `sandbox`.
+  `sandbox` applies only to Forge-managed verification and controlled terminal commands. Pi's built-in shell, MCP, and extensions stay outside it. The schema is strict; reject unknown keys rather than silently ignoring them.
 - Pi configuration lives under `FORGE_AGENT_HOME` (default `~/.forge-agent`), including credentials, models,
   settings, MCP, skills, extensions, and sessions.
 - Existing `PFORGE_HOME`, `~/.pforge` data, `pforge.json/yaml/yml` and persisted session identifiers

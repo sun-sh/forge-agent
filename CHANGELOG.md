@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.3.3 — 2026-12-29
+
+- Upgrade the Pi Coding Agent and Pi AI runtime to 1.12.0. Keep Forge above Pi’s session and tool loop, validate the current and legacy system-prompt defaults, and preserve same-home session forks across Pi’s session-directory behavior change.
+- Replace LinkeDOM with jsdom for bounded inert HTML/RSS parsing. Keep page scripts and remote subresources disabled, close each parser window, and suppress diagnostics originating from untrusted page styles.
+- Resolve TypeBox from its actual package export. Audit development dependencies in CI and gate clean tarball installation on a production audit of the consumer lockfile.
+- Align the Node.js engine declaration, doctor and installation guides with the runtime dependencies. Recommend Node 24 and keep Node 22.19 or newer within 22.x supported.
+- Add regression coverage for session-history-root containment, inert page resources, and the upgraded Pi runtime. Update current-version documentation while preserving historical evaluation fingerprints.
+- Add GitHub issue forms, a pull request template, automated dependency updates, and private vulnerability reporting. Publish the versioned changelog alongside the validated package and checksum.
+- Pin workflow actions to reviewed commit hashes and disable persisted checkout credentials. Clarify the Chrome-based Web checks, the Forge/Pi boundary, and the difference between execution, evidence and acceptance in the architecture overview.
 - Record the [Pylint rerun](docs/evaluations/pylint-live-2026-12-28.md) on `cc29c94`. Both patches passed official grading. Neither arm completed an accepted delivery. Retain both outcomes and unknown pricing.
 - Focus Direct follow-ups on the original failing tests and environment. Keep unresolved failures visible after later passes. Omit clipped and compound commands from retry guidance.
 - Tell SWE-bench agents that adding tests also violates the evaluation rule. Export integrity and completed acceptance separately, admit retained `bare-pi` runs for regrading and limit Actions artifacts to grading evidence without full sessions.

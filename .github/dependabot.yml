@@ -1,0 +1,30 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "10:00"
+      timezone: UTC
+    open-pull-requests-limit: 6
+    versioning-strategy: increase-if-necessary
+    groups:
+      pi-runtime:
+        patterns:
+          - "@earendil-works/pi-*"
+        dependency-type: production
+      production:
+        dependency-type: production
+        exclude-patterns:
+          - "@earendil-works/pi-*"
+      development:
+        dependency-type: development
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "10:30"
+      timezone: UTC
+    open-pull-requests-limit: 4

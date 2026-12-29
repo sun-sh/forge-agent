@@ -1,5 +1,5 @@
 import { open, realpath, stat } from 'node:fs/promises';
-import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { SessionManager, type SessionEntry } from '@earendil-works/pi-coding-agent';
 import { z } from 'zod';
 
@@ -309,7 +309,9 @@ export function forkHistory(source: SessionManager, entryId: unknown) {
     throw new HistoryError(400, '只能从当前对话中的用户消息或完整回答建立分支');
   const sourcePath = source.getSessionFile();
   if (!sourcePath) throw new HistoryError(409, '请先保存一轮对话再分叉');
-  const branch = SessionManager.open(sourcePath);
+  // Pi defaults new files to the project-specific session directory on open.
+  // Keep a Web fork alongside its source, inside the validated history root.
+  const branch = SessionManager.open(sourcePath, dirname(sourcePath));
   const path = branch.createBranchedSession(entry.id);
   if (!path) throw new HistoryError(500, '无法保存会话分支');
   const target = branch.getEntry(entry.id)!;

@@ -263,7 +263,7 @@ export async function main(args = process.argv.slice(2)) {
     trust: 'Only newly created harness-owned fixtures trusted. No user project trust store change; not an OS sandbox.',
     failureRetention: 'Reports, task/child journals, correction requests/responses/validator evidence retained on failures. No overwrite of existing output. Temporary auth/model copies and raw sessions removed in finally.',
     fingerprintScope: 'saveHarnessEvidence snapshots driver/helper/package lock and ALL dist runtime/UI code, grouped by source directory to avoid basename collisions. Compare exact fingerprints before every case and after the run; no inference that dist reflects unbuilt source.',
-    environment: { node: process.version, platform: process.platform, expectedPi: '1.4.0' }, thinking: 'medium', shell, limitsPerCase: limits, repetitions: 1, repairAllowance: 0 };
+    environment: { node: process.version, platform: process.platform, expectedPi: '1.12.0' }, thinking: 'medium', shell, limitsPerCase: limits, repetitions: 1, repairAllowance: 0 };
   try {
     await persist(); report.protocolSha256 = sha(JSON.stringify(protocol));
     await save(join(output, 'protocol.json'), { ...protocol, sha256: report.protocolSha256 }, serialize, true);

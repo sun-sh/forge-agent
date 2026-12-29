@@ -6,7 +6,7 @@ Forge Agent 的设计重点是：在成熟的模型与工具运行时上，让�
 
 ## 1. 两层循环，以及为什么保留 Pi
 
-Forge 固定使用 Pi Coding Agent / Pi AI 1.4.0。Pi 负责模型请求、工具分发、自动继续、会话树、压缩、认证、MCP 和资源发现。Forge 负责用户任务的宿主状态、阶段策略、验证门禁、预算、项目执行所有权和 Web 交互。
+Forge 固定使用 Pi Coding Agent / Pi AI 1.12.0。Pi 负责模型请求、工具分发、自动继续、会话树、压缩、认证、MCP 和资源发现。Forge 负责用户任务的宿主状态、阶段策略、验证门禁、预算、项目执行所有权和 Web 交互。
 
 ```mermaid
 flowchart TD
@@ -67,7 +67,7 @@ Web 的 `output-guard.ts` 在 Pi `agent_before_settle` 边界识别 `length` 和
 
 ### 公共联网工具
 
-Forge 通过具名 Pi 扩展注册 `web_search` / `web_fetch`，没有额外的模型或工具循环。正文提取复用 Mozilla Readability / LinkeDOM，IP 分类复用 ipaddr.js。网络配置存放在 Forge home 的 `network.json`，改变配置通过已有资源串行重载链路应用；运行任务不被中途改写。Plan / Ask 与 inspect 按具名扩展来源允许只读网页工具，不按工具名字放行项目自定义实现。独立交付 reviewer 与 worktree worker 没有因此增加网络权限。
+Forge 通过具名 Pi 扩展注册 `web_search` / `web_fetch`，没有额外的模型或工具循环。正文提取复用 Mozilla Readability / jsdom，IP 分类复用 ipaddr.js。jsdom 不执行页面脚本，也不加载远程子资源。网络配置存放在 Forge home 的 `network.json`，改变配置通过已有资源串行重载链路应用；运行任务不被中途改写。Plan / Ask 与 inspect 按具名扩展来源允许只读网页工具，不按工具名字放行项目自定义实现。独立交付 reviewer 与 worktree worker 没有因此增加网络权限。
 
 公开搜索默认走 Yahoo 搜索页，DuckDuckGo / Bing 作为备用；查询内容会发送给所选搜索服务，结果携带来源与获取时间。服务验证码、拒绝或结构变化作为工具失败回传。网址读取不执行脚本、不共享浏览器 Cookie，每次重定向都验证公共目标并将已验证 IP 绑定到连接。详细边界见 [联网工具](usage.md#联网与基本工具)。这些保护只约束新工具，不声称限制 Pi 终端、MCP 或宿主扩展的系统权限。
 
@@ -222,7 +222,7 @@ Bridge 数量不作为质量指标。工具评分、动态团队和向量库只�
 
 ## English overview
 
-Forge is a host orchestration and product layer over pinned Pi Coding Agent 1.4.0. Pi owns model/tool turns, authentication, session history, compaction, MCP and resource discovery. Forge owns task admission, phase policies, bounded verification/review repairs, evidence freshness, project ownership, queues, child lifecycles and Web presentation.
+Forge 0.3.3 is a host orchestration and product layer over pinned Pi Coding Agent 1.12.0. Pi owns model/tool turns, authentication, session history, compaction, MCP and resource discovery. Forge owns task admission, phase policies, bounded verification/review repairs, evidence freshness, project ownership, queues, child lifecycles and Web presentation.
 
 The task-center, staged workflow, child-agent and memory interactions described here belong to the Web client; the CLI retains Pi's TUI with Forge verification. Adaptive execution remains the default. New configured Planned changes use Inspect → Plan/design → native baseline Check → optional read-only diagnosis/recheck → Implement → candidate Check → Verify → Review. Read-only/unconfigured paths keep their existing scope. The delivery review is a host-owned read-only gate with a fresh Pi context; it is independent of the implementation transcript but remains model evidence rather than proof of correctness. Verification claims require current host evidence rather than model prose; ordinary answers do not require project checks. Cross-project queued tasks and parent-owned child agents have distinct concurrency and cancellation rules. Recovery re-inspects the workspace after explicit user action rather than replaying side effects.
 

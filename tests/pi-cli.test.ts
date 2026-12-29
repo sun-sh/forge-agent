@@ -81,7 +81,7 @@ describe("Forge Agent CLI helpers", () => {
   });
 
   it("has branded help and version output", () => {
-    expect(brandedVersion()).toMatch(/^forge-agent \d+\.\d+\.\d+ \(Pi core 1\.4\.0\)$/);
+    expect(brandedVersion()).toMatch(/^forge-agent \d+\.\d+\.\d+ \(Pi core \d+\.\d+\.\d+\)$/);
     expect(brandedHelp()).toContain("forge-agent");
     expect(brandedHelp()).toContain("/login");
     expect(brandedHelp()).toContain("--no-open");
@@ -102,12 +102,15 @@ describe("Forge Agent CLI helpers", () => {
     expect(() => loadConfig(root)).toThrow(/Unrecognized key/);
   });
 
-  it("requires Node >= 22.19.0 in doctor checks", () => {
+  it("matches the package's Node compatibility ranges in doctor checks", () => {
     expect(isSupportedNodeVersion("22.11.0")).toBe(false);
     expect(isSupportedNodeVersion("22.18.9")).toBe(false);
     expect(isSupportedNodeVersion("22.19.0")).toBe(true);
     expect(isSupportedNodeVersion("22.20.0")).toBe(true);
+    expect(isSupportedNodeVersion("23.9.0")).toBe(false);
     expect(isSupportedNodeVersion("24.0.0")).toBe(true);
+    expect(isSupportedNodeVersion("25.9.0")).toBe(false);
+    expect(isSupportedNodeVersion("26.0.0")).toBe(true);
   });
 
 });

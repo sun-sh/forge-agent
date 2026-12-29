@@ -132,7 +132,7 @@ export function credentialStatus(
 
 export function isSupportedNodeVersion(version = process.versions.node): boolean {
   const [major = 0, minor = 0] = version.split('.').map((part) => Number.parseInt(part, 10) || 0);
-  return major > 22 || (major === 22 && minor >= 19);
+  return (major === 22 && minor >= 19) || major === 24 || major >= 26;
 }
 
 async function doctor(cwd: string, home: string): Promise<number> {
@@ -141,7 +141,7 @@ async function doctor(cwd: string, home: string): Promise<number> {
   const credentials = credentialStatus(home);
   const nodeOk = isSupportedNodeVersion(process.versions.node);
   const checks: Array<[string, string, boolean]> = [
-    ['Node', nodeOk ? process.version : `${process.version} (requires >= 22.19.0)`, nodeOk],
+    ['Node', nodeOk ? process.version : `${process.version} (requires Node 22.19+, Node 24, or Node 26+)`, nodeOk],
     ['Workspace', cwd, true],
     ['Data directory', home, true],
     ['Pi core', PI_VERSION, true],

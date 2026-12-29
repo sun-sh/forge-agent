@@ -14,6 +14,8 @@ import { REVIEW_BUDGETS, type ReviewBudgetProfile } from '../src/task/review-bud
 
 const closers: Array<() => Promise<unknown>> = [];
 afterEach(async () => { for (const close of closers.splice(0).reverse()) await close(); vi.unstubAllEnvs(); });
+// Worker startup includes filesystem and Pi setup on hosted CI runners.
+const providerStartWait = { timeout: 10_000 };
 const text = (input: any) => JSON.stringify(input.messages);
 function answer(res: ServerResponse, input: any, content: string, call?: { name: string; args: unknown }, outputTokens = 10) {
   if (res.destroyed) return;
@@ -78,7 +80,7 @@ describe('managed Pi subagents', () => {
   it('retains an interrupted in-flight call on restore without inventing completed latency', async () => {
     const f = await fixture(async () => { /* Keep the provider response pending until cancellation. */ });
     const pending = f.agents.reviewGate('Wait for the response', new AbortController().signal).catch(error => error);
-    await vi.waitFor(() => expect(f.requests).toHaveLength(1), { timeout: 10000 });
+    await vi.waitFor(() => expect(f.requests).toHaveLength(1), providerStartWait);
     const restored = new ForgeSubagents(f.options);
     expect(restored.snapshot()[0]).toMatchObject({ status: 'interrupted', reviewTelemetry: { calls: [{ outcome: 'interrupted', durationMs: null }] } });
     await restored.close(); await f.agents.cancelAll();
@@ -353,7 +355,7 @@ describe('managed Pi subagents', () => {
     const [started] = await f.agents.start([task()], 'async-start');
     expect(['starting', 'running']).toContain(started!.status);
     expect(() => f.agents.beginPrompt()).toThrow('尚未收尾');
-    await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'), providerStartWait);
     const timed = await f.agents.wait([started!.id], 0);
     expect(timed[0]!.status).toBe('running'); expect(timed[0]!.collectedAt).toBeUndefined();
     await expect(f.agents.wait(['11111111-1111-4111-8111-111111111111'], 0)).rejects.toThrow('不属于');
@@ -368,7 +370,7 @@ describe('managed Pi subagents', () => {
   it('keeps parent cancellation attached after asynchronous start returns', async () => {
     const f = await fixture((_input, res) => { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.write(': held\n\n'); });
     const controller = new AbortController(), [child] = await f.agents.start([task()], 'async-cancel', controller.signal);
-    await vi.waitFor(() => expect(f.requests).toHaveLength(1)); controller.abort();
+    await vi.waitFor(() => expect(f.requests).toHaveLength(1), providerStartWait); controller.abort();
     const [cancelled] = await f.agents.wait([child!.id]);
     expect(cancelled).toMatchObject({ status: 'cancelled', collectedAt: expect.any(String) });
     expect(f.budget.snapshot().status).toBe('running');
@@ -395,7 +397,7 @@ describe('managed Pi subagents', () => {
     });
     const pending = f.agents.delegate([task(), task(), task()], 'call');
     await expect(f.agents.delegate([task()], 'overflow')).rejects.toThrow('最多同时');
-    await vi.waitFor(() => expect(f.requests).toHaveLength(3));
+    await vi.waitFor(() => expect(f.requests).toHaveLength(3), providerStartWait);
     await f.agents.cancelAll();
     const results = await pending;
     expect(results.every((row) => row.status === 'cancelled')).toBe(true);
